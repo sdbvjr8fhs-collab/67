@@ -59,6 +59,30 @@ export class GameScene extends Phaser.Scene {
       undefined,
       this
     );
+    this.physics.add.overlap(
+      this.player.getSkillOneHitbox(),
+      this.monsters,
+      (_attackBox, monsterObj) => {
+        const monster = monsterObj as Monster;
+        if (monster.getIsAlive() && this.player.canHitSkillOneTarget(monster)) {
+          monster.takeDamage(this.player.getSkillOneDamage(), this.player.x);
+        }
+      },
+      undefined,
+      this
+    );
+    this.physics.add.overlap(
+      this.player.getUltimateHitbox(),
+      this.monsters,
+      (_attackBox, monsterObj) => {
+        const monster = monsterObj as Monster;
+        if (monster.getIsAlive() && this.player.canHitUltimateTarget(monster)) {
+          monster.takeDamage(this.player.getUltimateDamage(), this.player.x);
+        }
+      },
+      undefined,
+      this
+    );
 
     // 玩家與怪物碰撞 (受傷 + 無敵幀 + 擊退)
     this.physics.add.overlap(
@@ -91,11 +115,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createHpHud() {
-    const format = (hp: number, maxHp: number) => `HP: ${hp} / ${maxHp}`;
+    const format = (hp: number, maxHp: number, mp: number, maxMp: number) =>
+      `HP: ${hp} / ${maxHp}\nMP: ${mp} / ${maxMp}`;
     const hpText = this.add.text(
       CONSTANTS.GAME_WIDTH - 16,
       16,
-      format(this.player.getHp(), this.player.getMaxHp()),
+      format(
+        this.player.getHp(),
+        this.player.getMaxHp(),
+        this.player.getMp(),
+        this.player.getMaxMp()
+      ),
       {
         fontSize: '18px',
         color: '#2ecc71',
@@ -108,9 +138,18 @@ export class GameScene extends Phaser.Scene {
     hpText.setScrollFactor(0);
     hpText.setDepth(1000);
 
-    this.player.on('hp-changed', (hp: number, maxHp: number) => {
-      hpText.setText(format(hp, maxHp));
-    });
+    const updateHud = () => {
+      hpText.setText(
+        format(
+          this.player.getHp(),
+          this.player.getMaxHp(),
+          this.player.getMp(),
+          this.player.getMaxMp()
+        )
+      );
+    };
+    this.player.on('hp-changed', updateHud);
+    this.player.on('mp-changed', updateHud);
   }
 
   private showGameOver() {
@@ -228,7 +267,9 @@ export class GameScene extends Phaser.Scene {
       '移動: A / D 或 左右方向鍵',
       '跳躍: W / 空白鍵 / 上方向鍵 (可二段跳)',
       '下跳: 下方向鍵 + 空白鍵 (穿透橘色單向平台)',
-      '攻擊: Z 或 Ctrl'
+      '攻擊: Z 或 Ctrl',
+      '翻滾: Shift｜技能一: U｜大招: I',
+      '補給: 1 加血｜2 加藍'
     ], {
       fontSize: '14px',
       color: '#ffffff',
