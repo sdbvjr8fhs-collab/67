@@ -7,6 +7,7 @@ export default defineConfig({
     open: true
   },
   build: {
+    outDir: 'docs',
     target: 'esnext'
   }
 });
