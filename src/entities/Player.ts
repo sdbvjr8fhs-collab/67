@@ -632,6 +632,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return this.maxMp;
   }
 
+  public setVitalState(hp: number, mp: number) {
+    this.hp = Phaser.Math.Clamp(hp, 0, this.maxHp);
+    this.mp = Phaser.Math.Clamp(mp, 0, this.maxMp);
+    this.updateHpBar();
+    this.emit('hp-changed', this.hp, this.maxHp);
+    this.emit('mp-changed', this.mp, this.maxMp);
+  }
+
   public override destroy(fromScene?: boolean) {
     this.invincibilityTimer?.remove(false);
     if (this.hpBar) this.hpBar.destroy();

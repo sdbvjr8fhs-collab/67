@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
+import { DEFAULT_MAP_ID } from '../data/maps';
 import { createMenuButton } from '../ui/createMenuButton';
 
 export class TitleScene extends Phaser.Scene {
@@ -65,7 +66,7 @@ export class TitleScene extends Phaser.Scene {
 
     this.isStarting = true;
     this.input.keyboard?.off('keydown-ENTER', this.handleEnter, this);
-    this.scene.start('GameScene');
+    this.scene.start('GameScene', { mapId: DEFAULT_MAP_ID });
   }
 
   private cleanup() {

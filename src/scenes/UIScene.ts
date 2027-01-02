@@ -55,6 +55,7 @@ export class UIScene extends Phaser.Scene {
       '攻擊: Z 或 Ctrl',
       '翻滾: Shift｜技能一: U｜大招: I',
       '補給: 1 加血｜2 加藍',
+      '傳送門: 站在傳送門前按 E 或上方向鍵',
       '暫停: ESC 或右上角按鈕'
     ], {
       fontSize: '14px',
