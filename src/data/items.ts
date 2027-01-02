@@ -1,5 +1,8 @@
 export type ItemId = 'health-potion' | 'instant-health-potion' | 'mana-potion' | 'berserk-potion'
   | 'enhance-stone' | 'monster-tooth' | 'gold' | 'beginner-sword' | 'iron-sword'
+  | 'apprentice-staff' | 'arcane-staff' | 'hunter-pistol' | 'precision-rifle'
+  | 'leather-knuckles' | 'iron-gauntlets' | 'shadow-dagger' | 'venom-blade'
+  | 'oak-mace' | 'holy-scepter'
   | 'leather-armor' | 'iron-shield' | 'vitality-charm';
 
 export type ItemShape = 'potion' | 'stone' | 'coin' | 'weapon' | 'armor' | 'charm';
@@ -40,6 +43,9 @@ export interface ItemDefinition {
 export const ITEM_IDS: ItemId[] = [
   'health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion',
   'enhance-stone', 'monster-tooth', 'beginner-sword', 'iron-sword',
+  'apprentice-staff', 'arcane-staff', 'hunter-pistol', 'precision-rifle',
+  'leather-knuckles', 'iron-gauntlets', 'shadow-dagger', 'venom-blade',
+  'oak-mace', 'holy-scepter',
   'leather-armor', 'iron-shield', 'vitality-charm', 'gold'
 ];
 
@@ -81,6 +87,56 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
     id: 'iron-sword', name: '鐵劍', description: '攻擊 +12｜鍛造精良的可靠武器。',
     color: 0x85c1e9, shape: 'weapon', rarity: 'uncommon', category: 'equipment', sellPrice: 100,
     equipmentSlot: 'weapon', equipmentStats: { attack: 12 }
+  },
+  'apprentice-staff': {
+    id: 'apprentice-staff', name: '學徒法杖', description: '攻擊 +6｜適合法師凝聚魔力。',
+    color: 0x9b59b6, shape: 'weapon', rarity: 'common', category: 'equipment', sellPrice: 40,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 6 }
+  },
+  'arcane-staff': {
+    id: 'arcane-staff', name: '秘法魔杖', description: '攻擊 +14｜強化法師元素爆發。',
+    color: 0xbb8fce, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 110,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 14 }
+  },
+  'hunter-pistol': {
+    id: 'hunter-pistol', name: '獵人手槍', description: '攻擊 +6｜槍手慣用的輕巧火器。',
+    color: 0xf7dc6f, shape: 'weapon', rarity: 'common', category: 'equipment', sellPrice: 40,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 6 }
+  },
+  'precision-rifle': {
+    id: 'precision-rifle', name: '精準步槍', description: '攻擊 +14｜大幅提升槍手遠距火力。',
+    color: 0xf39c12, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 110,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 14 }
+  },
+  'leather-knuckles': {
+    id: 'leather-knuckles', name: '皮製指虎', description: '攻擊 +6｜格鬥家入門拳套。',
+    color: 0xe67e22, shape: 'weapon', rarity: 'common', category: 'equipment', sellPrice: 40,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 6 }
+  },
+  'iron-gauntlets': {
+    id: 'iron-gauntlets', name: '鋼鐵拳套', description: '攻擊 +14｜強化格鬥家近戰重擊。',
+    color: 0xe74c3c, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 110,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 14 }
+  },
+  'shadow-dagger': {
+    id: 'shadow-dagger', name: '暗影匕首', description: '攻擊 +6｜暗夜者專用的輕便短刃。',
+    color: 0x58d68d, shape: 'weapon', rarity: 'common', category: 'equipment', sellPrice: 40,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 6 }
+  },
+  'venom-blade': {
+    id: 'venom-blade', name: '劇毒短刃', description: '攻擊 +14｜淬鍊劇毒的暗夜者利刃。',
+    color: 0x2ecc71, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 110,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 14 }
+  },
+  'oak-mace': {
+    id: 'oak-mace', name: '橡木權杖', description: '攻擊 +5、最大 HP +15｜聖職者基礎法器。',
+    color: 0xf9e79f, shape: 'weapon', rarity: 'common', category: 'equipment', sellPrice: 42,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 5, maxHp: 15 }
+  },
+  'holy-scepter': {
+    id: 'holy-scepter', name: '聖光權杖', description: '攻擊 +12、最大 HP +35｜聖職者高階聖器。',
+    color: 0xf1c40f, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 115,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 12, maxHp: 35 }
   },
   'leather-armor': {
     id: 'leather-armor', name: '皮甲', description: '防禦 +5｜提供基本防護。',

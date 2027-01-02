@@ -162,11 +162,16 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.tintTimer?.remove(false);
     this.tintTimer = undefined;
     this.clearTint();
+    this.setVelocity(0, 0);
     this.setActive(false);
     this.setVisible(false);
     const body = this.body as Phaser.Physics.Arcade.Body;
-    if (body) body.enable = false;
+    if (body) {
+      body.stop();
+      body.enable = false;
+    }
     this.hpBar.clear();
+    this.hpBar.setVisible(false);
     this.emit('defeated', this.expReward, this.x, this.y);
 
     // 幾秒後重生
@@ -190,6 +195,7 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.setAlpha(1);
     this.setActive(true);
     this.setVisible(true);
+    this.hpBar.setVisible(true);
     const body = this.body as Phaser.Physics.Arcade.Body;
     if (body) body.enable = true;
   }

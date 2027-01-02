@@ -551,8 +551,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   public sellItem(itemId: ItemId, amount = 1): boolean {
-    if (itemId === 'gold' || this.isEquipped(itemId) || !Number.isInteger(amount) || amount <= 0) return false;
+    if (itemId === 'gold' || !Number.isInteger(amount) || amount <= 0) return false;
     const inventory = this.getInventory();
+    const equippedCopiesToKeep = this.isEquipped(itemId) ? 1 : 0;
+    if (inventory.getCount(itemId) - amount < equippedCopiesToKeep) return false;
     if (!inventory.remove(itemId, amount)) return false;
     inventory.add('gold', ITEMS[itemId].sellPrice * amount);
     return true;

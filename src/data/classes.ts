@@ -263,10 +263,10 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       name: '火球術',
       mpCost: 16,
       cooldown: 1500,
-      castTime: 600,
-      damage: 3,
+      castTime: 0,
+      damage: 2,
       actions: [{
-        kind: 'projectile', count: 1, spreadDeg: 0, speed: 480, range: 560, radius: 18, pierce: 0,
+        kind: 'projectile', count: 1, spreadDeg: 0, speed: 620, range: 560, radius: 18, pierce: 0,
         texture: 'dot', color: 0xe67e22, size: 1.5, knockback: 1
       }]
     },
@@ -453,37 +453,37 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     tagline: '攻擊距離最短、攻速最快，連擊附帶擊退',
     primaryColor: 0xc0392b,
     accentColor: 0xf5b041,
-    maxHp: 140,
+    maxHp: 165,
     maxMp: 70,
     moveSpeed: 300,
-    attackPower: 1,
+    attackPower: 1.12,
     tier: 'basic',
     advancements: ['martial-artist', 'chi-master', 'judo', 'rogue'],
     basicAttack: {
       name: '連環拳',
       mpCost: 0,
-      cooldown: 190,
+      cooldown: 170,
       castTime: 0,
-      damage: 0.6,
-      actions: [{ kind: 'arc', range: 55, arcDeg: 100, knockback: 0.5, color: 0xf5b041, slashScale: 0.8 }],
-      combo: { steps: 3, window: 600, finisherDamage: 1.25, finisherKnockback: 2.4 }
+      damage: 0.75,
+      actions: [{ kind: 'arc', range: 70, arcDeg: 100, knockback: 0.5, color: 0xf5b041, slashScale: 0.85 }],
+      combo: { steps: 3, window: 600, finisherDamage: 1.5, finisherKnockback: 2.4 }
     },
     skillOne: {
       name: '衝拳',
       mpCost: 10,
       cooldown: 2500,
       castTime: 0,
-      damage: 2.2,
-      actions: [{ kind: 'arc', range: 95, arcDeg: 70, knockback: 2.6, color: 0xe74c3c, dash: 420 }]
+      damage: 2.6,
+      actions: [{ kind: 'arc', range: 110, arcDeg: 70, knockback: 2.6, color: 0xe74c3c, dash: 420 }]
     },
     skillTwo: {
       name: '三連打',
       mpCost: 14,
       cooldown: 4000,
       castTime: 0,
-      damage: 1.1,
+      damage: 1.3,
       actions: [{
-        kind: 'arc', range: 70, arcDeg: 110, knockback: 0.7, color: 0xf5b041, repeat: 2, repeatInterval: 110
+        kind: 'arc', range: 85, arcDeg: 110, knockback: 0.7, color: 0xf5b041, repeat: 2, repeatInterval: 110
       }]
     },
     skillThree: {
@@ -491,7 +491,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 24,
       cooldown: 9500,
       castTime: 0,
-      damage: 1.9,
+      damage: 2.3,
       actions: [{
         kind: 'area', radius: 120, maxDistance: 0, knockback: 0.6, color: 0xdc7633,
         onHit: [{ type: 'stun', duration: 1400, potency: 1 }]
@@ -502,7 +502,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 35,
       cooldown: 14000,
       castTime: 0,
-      damage: 1.4,
+      damage: 1.6,
       actions: [{
         kind: 'arc', range: 125, arcDeg: 360, knockback: 1.2, color: 0xe67e22, repeat: 4, repeatInterval: 120
       }]

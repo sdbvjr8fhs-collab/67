@@ -54,15 +54,32 @@ const SHOP_CATEGORIES: Array<{ id: ShopCategory; label: string }> = [
 ];
 const SHOP_ITEMS: Record<ShopCategory, ShopItemId[]> = {
   consumables: ['health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion'],
-  weapons: ['beginner-sword', 'iron-sword'],
+  weapons: [
+    'beginner-sword', 'iron-sword',
+    'apprentice-staff', 'arcane-staff',
+    'hunter-pistol', 'precision-rifle',
+    'leather-knuckles', 'iron-gauntlets',
+    'shadow-dagger', 'venom-blade',
+    'oak-mace', 'holy-scepter'
+  ],
   armor: ['leather-armor', 'iron-shield', 'vitality-charm'],
   materials: ['enhance-stone']
 };
+const SHOP_SELLABLE_ITEMS = ITEM_IDS.filter((itemId): itemId is ShopItemId =>
+  itemId !== 'gold' && ITEMS[itemId].sellPrice > 0
+);
 const SHOP_PRICES: Partial<Record<ItemId, number>> = {
   'health-potion': 25, 'instant-health-potion': 30, 'mana-potion': 25, 'berserk-potion': 45,
-  'enhance-stone': 50, 'beginner-sword': 80, 'iron-sword': 220,
+  'enhance-stone': 50,
+  'beginner-sword': 80, 'iron-sword': 220,
+  'apprentice-staff': 90, 'arcane-staff': 240,
+  'hunter-pistol': 90, 'precision-rifle': 240,
+  'leather-knuckles': 90, 'iron-gauntlets': 240,
+  'shadow-dagger': 90, 'venom-blade': 240,
+  'oak-mace': 95, 'holy-scepter': 250,
   'leather-armor': 90, 'iron-shield': 200, 'vitality-charm': 170
 };
+const SHOP_PAGE_SIZE = 4;
 const INVENTORY_ITEMS = ITEM_IDS.filter((itemId) => itemId !== 'gold');
 type InventoryFilter = 'all' | 'consumables' | 'equipment' | 'materials';
 const INVENTORY_FILTERS: Array<{ id: InventoryFilter; label: string }> = [
@@ -111,9 +128,18 @@ export class UIScene extends Phaser.Scene {
   private shopPanel?: Phaser.GameObjects.Container;
   private shopPanelOpen = false;
   private shopItemCounts: Partial<Record<ShopItemId, Phaser.GameObjects.Text>> = {};
+  private shopSellButtons: Partial<Record<ShopItemId, Phaser.GameObjects.Container>> = {};
   private shopGoldText?: Phaser.GameObjects.Text;
   private shopContent?: Phaser.GameObjects.Container;
   private shopCategory: ShopCategory = 'consumables';
+  private shopMode: 'buy' | 'sell' = 'buy';
+  private shopPage = 0;
+  private shopBuyModeButton?: Phaser.GameObjects.Container;
+  private shopSellModeButton?: Phaser.GameObjects.Container;
+  private shopCategoryButtons: Phaser.GameObjects.Container[] = [];
+  private shopPreviousButton?: Phaser.GameObjects.Container;
+  private shopNextButton?: Phaser.GameObjects.Container;
+  private shopPageText?: Phaser.GameObjects.Text;
   private inventoryItemCounts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private inventoryActionTexts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private inventoryActionViews: Partial<Record<ItemId, InventoryActionView[]>> = {};
@@ -166,7 +192,14 @@ export class UIScene extends Phaser.Scene {
     this.shopToggleButton = undefined;
     this.shopPanelOpen = false;
     this.shopItemCounts = {};
+    this.shopSellButtons = {};
     this.shopGoldText = undefined;
+    this.shopBuyModeButton = undefined;
+    this.shopSellModeButton = undefined;
+    this.shopCategoryButtons = [];
+    this.shopPreviousButton = undefined;
+    this.shopNextButton = undefined;
+    this.shopPageText = undefined;
     this.autoLockEnabled = false;
     this.skillPanel = undefined;
     this.skillPanelStatus = undefined;
@@ -743,6 +776,7 @@ export class UIScene extends Phaser.Scene {
     Object.values(SHOP_ITEMS).flat().forEach((itemId: ShopItemId) =>
       this.shopItemCounts[itemId]?.setText(`持有：${inventory.getCount(itemId)}`)
     );
+    this.refreshShopSellButtons();
     this.updateItemTooltip();
   }
 
@@ -1097,15 +1131,44 @@ export class UIScene extends Phaser.Scene {
     const categories = SHOP_CATEGORIES.map((category, index) => {
       const button = this.addUiButton(centerX - 225 + index * 150, centerY - 139, category.label, () => {
         this.shopCategory = category.id;
+        this.shopPage = 0;
+        this.updateShopCategoryButtons();
         this.renderShopCategory();
       }, 132, { fontSize: '14px', padding: { x: 7, y: 7 } }, 38);
       button.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
       return button;
     });
+    this.shopCategoryButtons = categories;
+    this.shopBuyModeButton = this.addUiButton(centerX - 74, centerY - 94, '購買', () => this.setShopMode('buy'), 132, {}, 36);
+    this.shopSellModeButton = this.addUiButton(centerX + 74, centerY - 94, '售出', () => this.setShopMode('sell'), 132, {}, 36);
+    this.shopBuyModeButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.shopSellModeButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.shopPreviousButton = this.addUiButton(centerX - 122, centerY + 207, '上一頁', () => {
+      this.shopPage = Math.max(0, this.shopPage - 1);
+      this.renderShopCategory();
+    }, 96, { fontSize: '13px', padding: { x: 4, y: 5 } }, 32);
+    this.shopNextButton = this.addUiButton(centerX + 122, centerY + 207, '下一頁', () => {
+      this.shopPage += 1;
+      this.renderShopCategory();
+    }, 96, { fontSize: '13px', padding: { x: 4, y: 5 } }, 32);
+    this.shopPreviousButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.shopNextButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.shopPageText = this.addUiText(centerX, centerY + 207, '', {
+      fontSize: '13px', color: '#ffffff', fontStyle: 'bold', padding: { x: 4, y: 5 }
+    }).setOrigin(0.5);
     this.shopContent = this.add.container(0, 0);
     this.shopCategory = 'consumables';
-    this.shopPanel = this.add.container(0, 0, [overlay, panel, title, this.shopGoldText, closeButton, ...categories, this.shopContent]);
+    this.shopMode = 'buy';
+    this.shopPage = 0;
+    this.shopPanel = this.add.container(0, 0, [
+      overlay, panel, title, this.shopGoldText, closeButton, ...categories,
+      this.shopBuyModeButton, this.shopSellModeButton,
+      this.shopPreviousButton, this.shopPageText, this.shopNextButton, this.shopContent
+    ]);
     this.shopPanel.setScrollFactor(0).setDepth(SHOP_PANEL_DEPTH).setVisible(false);
+    this.updateShopCategoryButtons();
+    (this.shopBuyModeButton.list[0] as Phaser.GameObjects.Rectangle).setFillStyle(0x117864);
+    (this.shopSellModeButton.list[0] as Phaser.GameObjects.Rectangle).setFillStyle(0x2c3e50);
     this.renderShopCategory();
     this.updateInventoryHud();
   }
@@ -1115,11 +1178,25 @@ export class UIScene extends Phaser.Scene {
     this.hideTooltip();
     this.shopContent.removeAll(true);
     this.shopItemCounts = {};
+    this.shopSellButtons = {};
     const centerX = CONSTANTS.GAME_WIDTH / 2;
     const centerY = CONSTANTS.GAME_HEIGHT / 2;
-    SHOP_ITEMS[this.shopCategory].forEach((itemId, index) => {
+    const itemIds = this.shopMode === 'buy'
+      ? SHOP_ITEMS[this.shopCategory]
+      : SHOP_SELLABLE_ITEMS.filter((itemId) => {
+          const item = ITEMS[itemId];
+          if (this.shopCategory === 'consumables') return item.category === 'consumable';
+          if (this.shopCategory === 'weapons') return item.equipmentSlot === 'weapon';
+          if (this.shopCategory === 'armor') return item.category === 'equipment' && item.equipmentSlot !== 'weapon';
+          return item.category === 'material' || item.category === 'loot';
+        });
+    const pageCount = Math.max(1, Math.ceil(itemIds.length / SHOP_PAGE_SIZE));
+    this.shopPage = Phaser.Math.Clamp(this.shopPage, 0, pageCount - 1);
+    const pageItems = itemIds.slice(this.shopPage * SHOP_PAGE_SIZE, (this.shopPage + 1) * SHOP_PAGE_SIZE);
+
+    pageItems.forEach((itemId, index) => {
       const item = ITEMS[itemId];
-      const rowY = centerY - 76 + index * 76;
+      const rowY = centerY - 34 + index * 60;
       const background = this.add.rectangle(centerX, rowY, 606, 66, 0x263746, 1);
       background.setStrokeStyle(1, item.color, 0.9);
       const icon = this.add.graphics();
@@ -1131,23 +1208,96 @@ export class UIScene extends Phaser.Scene {
         fontSize: '14px', color: '#aed6f1', padding: { x: 6, y: 6 }
       }).setOrigin(0, 0.5);
       this.shopItemCounts[itemId] = count;
+      count.setText(`持有：${this.player?.getInventory().getCount(itemId) ?? 0}`);
       background.setInteractive({ useHandCursor: true });
-      background.on('pointerover', () => this.showItemTooltip(itemId, true));
+      background.on('pointerover', () => this.showItemTooltip(itemId, this.shopMode === 'buy'));
       background.on('pointerout', () => this.hideTooltip());
       background.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
-      const buyButton = this.addUiButton(
-        centerX + 222,
-        rowY,
-        `購買 ${SHOP_PRICES[itemId] ?? 0} 金幣`,
-        () => this.buyShopItem(itemId),
-        124,
-        { fontSize: '14px', padding: { x: 7, y: 8 } },
-        38
-      );
-      buyButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
-      this.shopContent?.add([background, icon, name, count, buyButton]);
+      const actionButton = this.shopMode === 'buy'
+        ? this.addUiButton(
+            centerX + 222,
+            rowY,
+            `購買 ${SHOP_PRICES[itemId] ?? 0} 金幣`,
+            () => this.buyShopItem(itemId),
+            124,
+            { fontSize: '14px', padding: { x: 7, y: 8 } },
+            38
+          )
+        : this.addUiButton(
+            centerX + 222,
+            rowY,
+            '全部出售',
+            () => this.sellShopItem(itemId),
+            124,
+            { fontSize: '14px', padding: { x: 7, y: 8 } },
+            38
+          );
+      actionButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+      if (this.shopMode === 'sell') this.shopSellButtons[itemId] = actionButton;
+      this.shopContent?.add([background, icon, name, count, actionButton]);
     });
+
+    this.shopPageText?.setText(`${this.shopPage + 1} / ${pageCount}`);
+    this.setInventoryNavigationButton(this.shopPreviousButton, this.shopPage > 0);
+    this.setInventoryNavigationButton(this.shopNextButton, this.shopPage < pageCount - 1);
+    this.updateShopCategoryButtons();
+    this.refreshShopSellButtons();
     this.updateInventoryHud();
+  }
+
+  private setShopMode(mode: 'buy' | 'sell') {
+    if (this.shopMode === mode) return;
+    this.shopMode = mode;
+    this.shopPage = 0;
+    const buyBackground = this.shopBuyModeButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+    const sellBackground = this.shopSellModeButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+    buyBackground?.setFillStyle(mode === 'buy' ? 0x117864 : 0x2c3e50);
+    sellBackground?.setFillStyle(mode === 'sell' ? 0x117864 : 0x2c3e50);
+    this.renderShopCategory();
+  }
+
+  private updateShopCategoryButtons() {
+    this.shopCategoryButtons.forEach((button, index) => {
+      const background = button.list[0] as Phaser.GameObjects.Rectangle;
+      background.setFillStyle(SHOP_CATEGORIES[index]?.id === this.shopCategory ? 0x117864 : 0x2c3e50);
+    });
+  }
+
+  private sellShopItem(itemId: ShopItemId) {
+    const inventory = this.player?.getInventory();
+    const owned = inventory?.getCount(itemId) ?? 0;
+    const amount = Math.max(0, owned - (this.player?.isEquipped(itemId) ? 1 : 0));
+    if (amount <= 0) {
+      this.showMessage('沒有可出售的道具');
+      return;
+    }
+    if (!this.player?.sellItem(itemId, amount)) {
+      this.showMessage(this.player?.isEquipped(itemId) ? '裝備中的物品不可出售' : '出售失敗');
+      return;
+    }
+    this.showMessage(`出售 ${ITEMS[itemId].name} ×${amount}，獲得 ${ITEMS[itemId].sellPrice * amount} 金幣`);
+  }
+
+  private refreshShopSellButtons() {
+    const inventory = this.player?.getInventory();
+    if (!inventory) return;
+    Object.entries(this.shopSellButtons).forEach(([rawItemId, button]) => {
+      const itemId = rawItemId as ShopItemId;
+      const owned = inventory.getCount(itemId);
+      const equipped = this.player?.isEquipped(itemId) ?? false;
+      const sellableCount = Math.max(0, owned - (equipped ? 1 : 0));
+      const enabled = sellableCount > 0;
+      if (enabled) button?.setInteractive({ useHandCursor: true });
+      else button?.disableInteractive();
+      button?.setAlpha(enabled ? 1 : 0.46);
+      const background = button?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+      background?.setFillStyle(enabled ? 0x2c3e50 : 0x55585b);
+      const label = button?.list[1] as Phaser.GameObjects.Text | undefined;
+      label?.setText(`售出 ×${sellableCount}`).setColor(enabled ? '#ffffff' : '#a0a0a0');
+      if (this.shopItemCounts[itemId]) {
+        this.shopItemCounts[itemId]?.setText(`持有：${owned}${equipped ? '（裝備中保留 1）' : ''}`);
+      }
+    });
   }
 
   private toggleShopPanel() {
@@ -1216,7 +1366,14 @@ export class UIScene extends Phaser.Scene {
     this.shopToggleButton?.destroy();
     this.shopToggleButton = undefined;
     this.shopItemCounts = {};
+    this.shopSellButtons = {};
     this.shopGoldText = undefined;
+    this.shopBuyModeButton = undefined;
+    this.shopSellModeButton = undefined;
+    this.shopCategoryButtons = [];
+    this.shopPreviousButton = undefined;
+    this.shopNextButton = undefined;
+    this.shopPageText = undefined;
     this.shopPanelOpen = false;
     if (this.inventoryPanel) this.tweens.killTweensOf(this.inventoryPanel);
     this.inventoryPanel?.destroy();
