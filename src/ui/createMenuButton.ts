@@ -26,6 +26,7 @@ export function createMenuButton(
   const button = scene.add.container(x, y, [background, text]);
   button.setSize(width, height);
   button.setInteractive({ useHandCursor: true });
+  button.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
   button.on('pointerover', () => background.setFillStyle(0x34495e));
   button.on('pointerout', () => background.setFillStyle(0x2c3e50));
   button.on('pointerdown', () => background.setFillStyle(0x1abc9c));

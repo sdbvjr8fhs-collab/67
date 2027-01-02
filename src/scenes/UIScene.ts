@@ -22,18 +22,19 @@ interface InventorySlotView {
 }
 
 interface SkillSlotView {
-  slot: SkillSlot;
-  background: Phaser.GameObjects.Rectangle;
+  slot: SkillSlot | 'roll';
+  background: Phaser.GameObjects.Arc;
+  cooldownMask: Phaser.GameObjects.Arc;
   keyText: Phaser.GameObjects.Text;
   nameText: Phaser.GameObjects.Text;
   cooldownText: Phaser.GameObjects.Text;
+  x: number;
+  y: number;
+  radius: number;
 }
 
 const SLOT_SIZE = 56;
 const SLOT_GAP = 8;
-const SKILL_SLOT_WIDTH = 70;
-const SKILL_SLOT_HEIGHT = 64;
-const SKILL_SLOT_GAP = 4;
 const INVENTORY_PANEL_DEPTH = 1600;
 const SHOP_PANEL_DEPTH = 1700;
 type ShopCategory = 'consumables' | 'weapons' | 'armor' | 'materials';
@@ -91,6 +92,8 @@ export class UIScene extends Phaser.Scene {
   private inventoryActionTexts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private hoverTooltip?: Phaser.GameObjects.Container;
   private skillSlots: SkillSlotView[] = [];
+  private autoHuntButton?: Phaser.GameObjects.Container;
+  private autoHuntEnabled = false;
 
   constructor() {
     super('UIScene');
@@ -120,6 +123,7 @@ export class UIScene extends Phaser.Scene {
     this.shopPanelOpen = false;
     this.shopItemCounts = {};
     this.shopGoldText = undefined;
+    this.autoHuntEnabled = false;
     this.hideTooltip();
 
     this.createHud();
@@ -134,6 +138,30 @@ export class UIScene extends Phaser.Scene {
   public update() {
     this.updateSkillHud();
     this.updateCombatStatusHud();
+    this.updateAutoHuntButton();
+  }
+
+  private toggleAutoHunt() {
+    if (this.isPauseMenuOpen || this.inventoryPanelOpen || this.shopPanelOpen || this.gameOverMenu || this.clearMenu) return;
+    this.gameScene?.setAutoHuntEnabled(!this.gameScene.getAutoHuntEnabled());
+    this.updateAutoHuntButton();
+  }
+
+  private updateAutoHuntButton() {
+    this.autoHuntEnabled = this.gameScene?.getAutoHuntEnabled() ?? false;
+    const label = this.autoHuntEnabled ? '自動尋敵：開' : '自動尋敵：關';
+    const text = this.autoHuntButton?.list[1] as Phaser.GameObjects.Text | undefined;
+    text?.setText(label);
+    const background = this.autoHuntButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+    background?.setFillStyle(this.autoHuntEnabled ? 0x117864 : 0x2c3e50);
+  }
+
+  private handleAutoHuntChanged(enabled: boolean) {
+    this.autoHuntEnabled = enabled;
+    const text = this.autoHuntButton?.list[1] as Phaser.GameObjects.Text | undefined;
+    const background = this.autoHuntButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+    text?.setText(enabled ? '自動尋敵：開' : '自動尋敵：關');
+    background?.setFillStyle(enabled ? 0x117864 : 0x2c3e50);
   }
 
   public isPointerOverTooltip(pointer: Phaser.Input.Pointer): boolean {
@@ -190,8 +218,10 @@ export class UIScene extends Phaser.Scene {
     this.player.getInventory().on('changed', this.updateInventoryHud, this);
     this.gameScene.events.on('player-died', this.showGameOver, this);
     this.gameScene.events.on('dungeon-cleared', this.showDungeonClear, this);
+    this.gameScene.events.on('auto-hunt-changed', this.handleAutoHuntChanged, this);
     this.gameScene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.hideTooltip, this);
     this.updateHud();
+    this.updateAutoHuntButton();
     this.scene.bringToTop();
   }
 
@@ -226,6 +256,16 @@ export class UIScene extends Phaser.Scene {
     );
     pauseButton.setScrollFactor(0);
     pauseButton.setDepth(1001);
+
+    this.autoHuntButton = this.addUiButton(
+      CONSTANTS.GAME_WIDTH - 228,
+      34,
+      '自動尋敵：關',
+      () => this.toggleAutoHunt(),
+      140,
+      { fontSize: '14px', padding: { x: 4, y: 6 } },
+      42
+    ).setScrollFactor(0).setDepth(1001);
 
     this.inventoryToggleButton = this.addUiButton(
       16 + QUICK_SLOT_ITEMS.length * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP + 38,
@@ -332,49 +372,68 @@ export class UIScene extends Phaser.Scene {
   }
 
   private createSkillHud() {
-    const slots: SkillSlot[] = ['basic', 'skillOne', 'skillTwo', 'ultimate'];
-    const x = CONSTANTS.GAME_WIDTH - 12 - slots.length * SKILL_SLOT_WIDTH - (slots.length - 1) * SKILL_SLOT_GAP;
-    const y = CONSTANTS.GAME_HEIGHT - 12 - SKILL_SLOT_HEIGHT;
+    const controls: Array<{ slot: SkillSlot | 'roll'; x: number; y: number; radius: number }> = [
+      { slot: 'basic', x: 708, y: 516, radius: 38 },
+      { slot: 'skillOne', x: 625, y: 455, radius: 29 },
+      { slot: 'skillTwo', x: 687, y: 414, radius: 29 },
+      { slot: 'ultimate', x: 756, y: 455, radius: 29 },
+      { slot: 'roll', x: 622, y: 526, radius: 27 }
+    ];
 
-    this.skillSlots = slots.map((slot, index) => {
-      const left = x + index * (SKILL_SLOT_WIDTH + SKILL_SLOT_GAP);
-      const centerX = left + SKILL_SLOT_WIDTH / 2;
-      const background = this.add.rectangle(
-        Math.round(centerX), Math.round(y + SKILL_SLOT_HEIGHT / 2), SKILL_SLOT_WIDTH, SKILL_SLOT_HEIGHT, 0x101820, 0.9
-      ).setScrollFactor(0).setDepth(1004);
-      background.setStrokeStyle(2, 0x85c1e9, 0.9);
-      const keyText = this.addUiText(centerX, y + 12, '', {
-        fontSize: '13px', color: '#f1c40f', fontStyle: 'bold'
-      }).setOrigin(0.5).setScrollFactor(0).setDepth(1005);
-      const nameText = this.addUiText(centerX, y + 32, '', {
-        fontSize: '13px', color: '#ffffff', fontStyle: 'bold'
-      }).setOrigin(0.5).setScrollFactor(0).setDepth(1005);
-      const cooldownText = this.addUiText(centerX, y + 52, '', {
-        fontSize: '13px', color: '#aed6f1'
-      }).setOrigin(0.5).setScrollFactor(0).setDepth(1005);
+    this.skillSlots = controls.map(({ slot, x, y, radius }) => {
+      const background = this.add.circle(x, y, radius, slot === 'basic' ? 0x2874a6 : 0x273746, 0.96)
+        .setScrollFactor(0).setDepth(1004);
+      background.setStrokeStyle(slot === 'basic' ? 3 : 2, slot === 'roll' ? 0xf5b041 : 0x85c1e9, 1);
+      const cooldownMask = this.add.circle(x, y, radius - 2, 0x05080c, 0.7)
+        .setScrollFactor(0).setDepth(1006).setVisible(false);
+      const keyText = this.addUiText(x, y - 12, '', {
+        fontSize: slot === 'basic' ? '13px' : '12px', color: '#f1c40f', fontStyle: 'bold'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(1007);
+      const nameText = this.addUiText(x, y + 7, '', {
+        fontSize: slot === 'basic' ? '14px' : '12px', color: '#ffffff', fontStyle: 'bold'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(1007);
+      const cooldownText = this.addUiText(x, y, '', {
+        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(1008).setVisible(false);
 
       background.setInteractive({ useHandCursor: true });
       background.on('pointerover', () => this.showSkillTooltip(slot));
       background.on('pointerout', () => this.hideTooltip());
-      background.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
-      return { slot, background, keyText, nameText, cooldownText };
+      background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event.stopPropagation();
+        if (pointer.button !== 0) return;
+        if (slot === 'roll') this.player?.triggerRoll();
+        else if (slot === 'basic') this.player?.triggerAttackTowards();
+        else this.player?.activateSkill(slot);
+      });
+      return { slot, background, cooldownMask, keyText, nameText, cooldownText, x, y, radius };
     });
     this.updateSkillHud();
     this.updateCombatStatusHud();
+    this.updateAutoHuntButton();
   }
 
   private updateSkillHud() {
     if (!this.player) return;
-    this.skillSlots.forEach(({ slot, keyText, nameText, cooldownText }) => {
-      const skill = getSkill(this.player!.getClassDefinition(), slot);
-      keyText.setText(slot === 'basic' ? '普攻' : slot === 'ultimate' ? 'R' : SKILL_KEYS[slot]);
-      nameText.setText(skill.name);
-      if (slot === 'basic') {
-        cooldownText.setText(`間隔 ${(skill.cooldown / 1000).toFixed(1)}秒`);
+    this.skillSlots.forEach(({ slot, keyText, nameText, cooldownMask, cooldownText }) => {
+      if (slot === 'roll') {
+        keyText.setText('Shift');
+        nameText.setText('翻滾');
+        const remaining = this.player!.getRollCooldownRemaining();
+        cooldownMask.setVisible(remaining > 0);
+        cooldownText.setText(remaining > 0 ? `${(remaining / 1000).toFixed(1)}` : '').setVisible(remaining > 0);
+        keyText.setVisible(remaining <= 0);
+        nameText.setVisible(remaining <= 0);
         return;
       }
-      const remaining = this.player!.getCooldownRemaining(slot);
-      cooldownText.setText(remaining > 0 ? `${(remaining / 1000).toFixed(1)}秒` : '就緒');
+      const skill = getSkill(this.player!.getClassDefinition(), slot);
+      keyText.setText(slot === 'basic' ? '普攻' : slot === 'ultimate' ? 'R' : SKILL_KEYS[slot]);
+      nameText.setText(slot === 'basic' ? '攻擊' : skill.name);
+      const remaining = this.player!.getSkillCooldownRemaining(slot);
+      cooldownMask.setVisible(remaining > 0);
+      cooldownText.setText(remaining > 0 ? `${(remaining / 1000).toFixed(1)}` : '').setVisible(remaining > 0);
+      keyText.setVisible(remaining <= 0);
+      nameText.setVisible(remaining <= 0);
     });
   }
 
@@ -393,29 +452,27 @@ export class UIScene extends Phaser.Scene {
     titleText.setText(`${ITEMS[itemId].name} ×${this.player?.getInventory().getCount(itemId) ?? 0}`);
   }
 
-  private showSkillTooltip(slot: SkillSlot) {
+  private showSkillTooltip(slot: SkillSlot | 'roll') {
     if (!this.player) return;
-    const skill = getSkill(this.player.getClassDefinition(), slot);
-    const details = [`${skill.name}｜MP ${skill.mpCost}｜冷卻 ${(skill.cooldown / 1000).toFixed(1)} 秒`];
-    details.push(`功能：${this.describeSkill(skill)}`);
-    if (skill.damage > 0) details.push(`傷害倍率：${skill.damage}× 基礎攻擊`);
-    if (skill.castTime > 0) details.push(`施法時間：${(skill.castTime / 1000).toFixed(1)} 秒`);
-    skill.actions.forEach((action) => {
-      if (action.kind === 'projectile') details.push(`投射物 ${action.count} 發｜射程 ${action.range}｜穿透 ${action.pierce}`);
-      if (action.kind === 'arc') details.push(`近戰範圍 ${action.range}｜扇形 ${action.arcDeg}°`);
-      if (action.kind === 'area') details.push(`範圍半徑 ${action.radius}｜最大距離 ${action.maxDistance}`);
-      action.onHit?.forEach((status) => details.push(`命中效果：${STATUS_META[status.type].label} ${(status.duration / 1000).toFixed(1)} 秒`));
-    });
-    skill.self?.statuses?.forEach((status) => details.push(`自身效果：${STATUS_META[status.type].label} ${(status.duration / 1000).toFixed(1)} 秒`));
-    if (skill.self?.heal) details.push(`立即恢復 ${skill.self.heal} HP`);
-    if (slot !== 'basic') {
-      const remaining = this.player.getCooldownRemaining(slot);
-      details.push(`目前冷卻：${remaining > 0 ? `${(remaining / 1000).toFixed(1)} 秒` : '就緒'}`);
+    if (slot === 'roll') {
+      this.showTooltip('翻滾', '#f5b041', [
+        '傷害：無',
+        `冷卻：${(this.player.getRollCooldownDuration() / 1000).toFixed(2)} 秒`,
+        '功能：向目前面向快速翻滾並短暫免疫傷害'
+      ], { x: 462, y: 248 });
+      return;
     }
-    const tooltipWidth = 326;
+    const skill = getSkill(this.player.getClassDefinition(), slot);
+    const damage = skill.damage > 0 ? `${skill.damage}× 基礎攻擊` : '無直接傷害';
+    const details = [
+      `傷害：${damage}`,
+      `冷卻：${(skill.cooldown / 1000).toFixed(1)} 秒｜MP ${skill.mpCost}`,
+      `功能：${this.describeSkill(skill)}`
+    ];
+    const tooltipWidth = 320;
     this.showTooltip(skill.name, '#f1c40f', details, {
       x: CONSTANTS.GAME_WIDTH - tooltipWidth - 12,
-      y: CONSTANTS.GAME_HEIGHT - SKILL_SLOT_HEIGHT - 216
+      y: 248
     });
   }
 
@@ -1157,6 +1214,7 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu = undefined;
     this.advancementMenu = undefined;
     this.advancementButton = undefined;
+    this.autoHuntButton = undefined;
     this.isPauseMenuOpen = false;
   }
 
@@ -1169,6 +1227,7 @@ export class UIScene extends Phaser.Scene {
     this.player?.getInventory?.().off('changed', this.updateInventoryHud, this);
     this.gameScene?.events.off('player-died', this.showGameOver, this);
     this.gameScene?.events.off('dungeon-cleared', this.showDungeonClear, this);
+    this.gameScene?.events.off('auto-hunt-changed', this.handleAutoHuntChanged, this);
   }
 
   private clearLevelUpFeedback() {

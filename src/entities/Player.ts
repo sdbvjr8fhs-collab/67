@@ -60,7 +60,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private dashTimer = 0;
   private isDoubleJumpTinted = false;
   private isRolling = false;
-  private rollCooldown = false;
+  private rollCooldownRemaining = 0;
+  private autoHuntDirection = 0;
+  private aimOverride?: { x: number; y: number };
   private healthPotionCooldownRemaining = 0;
   private manaPotionCooldownRemaining = 0;
   private readonly itemCooldowns: Partial<Record<ItemId, number>> = {};
@@ -150,6 +152,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   /** 朝滑鼠世界座標的瞄準資訊；滑鼠尚未啟用時退回面向方向。 */
   private getAim(): AimInfo {
+    if (this.aimOverride) {
+      return {
+        angle: Phaser.Math.Angle.Between(this.x, this.y, this.aimOverride.x, this.aimOverride.y),
+        distance: Phaser.Math.Distance.Between(this.x, this.y, this.aimOverride.x, this.aimOverride.y)
+      };
+    }
     const pointer = this.scene?.input?.activePointer;
     const camera = this.scene?.cameras?.main;
     if (!pointer || !camera || !pointer.active) {
@@ -249,6 +257,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.setVelocityX(speed);
       this.facingRight = true;
       this.setFlipX(false);
+    } else if (this.autoHuntDirection !== 0) {
+      this.setVelocityX(this.autoHuntDirection * speed);
+      this.facingRight = this.autoHuntDirection > 0;
+      this.setFlipX(!this.facingRight);
     } else {
       this.setVelocityX(0);
     }
@@ -275,7 +287,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     if (instantHealthPotionPressed) this.useItem('mana-potion');
     if (berserkPotionPressed) this.useItem('berserk-potion');
 
-    if (rollPressed && !isHurt && !isCasting && !this.isRolling && !this.rollCooldown) {
+    if (rollPressed && !isHurt && !isCasting && !this.isRolling && this.rollCooldownRemaining <= 0) {
       this.performRoll();
     }
 
@@ -317,6 +329,64 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   public triggerAttackTowards(): boolean {
     if (this.isDead || this.isRolling || this.hurtTimer > 0) return false;
     return this.useSkill('basic');
+  }
+
+  /** UI 技能按鈕使用與鍵盤相同的施放路徑。 */
+  public activateSkill(slot: SkillSlot): boolean {
+    if (this.isDead || this.isRolling || this.hurtTimer > 0) return false;
+    return this.useSkill(slot);
+  }
+
+  /** 自動尋敵朝指定目標施放普攻，不修改玩家滑鼠瞄準狀態。 */
+  public triggerAttackAt(x: number, y: number): boolean {
+    if (this.isDead || this.isRolling || this.hurtTimer > 0) return false;
+    this.aimOverride = { x, y };
+    try {
+      return this.useSkill('basic');
+    } finally {
+      this.aimOverride = undefined;
+    }
+  }
+
+  public triggerRoll(): boolean {
+    if (this.isDead || this.isRolling || this.rollCooldownRemaining > 0 || this.hurtTimer > 0 || this.getIsCasting()) {
+      return false;
+    }
+    this.performRoll();
+    return true;
+  }
+
+  public setAutoHuntDirection(direction: number) {
+    this.autoHuntDirection = Phaser.Math.Clamp(Math.sign(direction), -1, 1);
+  }
+
+  public hasManualMovementInput(): boolean {
+    return this.cursors.left.isDown || this.cursors.right.isDown || this.cursors.up.isDown || this.cursors.down.isDown ||
+      this.keyA.isDown || this.keyD.isDown || this.keyW.isDown || this.keyS.isDown || this.keySpace.isDown;
+  }
+
+  public getRollCooldownRemaining(): number {
+    return this.rollCooldownRemaining;
+  }
+
+  public getRollCooldownDuration(): number {
+    return ROLL_COOLDOWN;
+  }
+
+  public getSkillCooldownRemaining(slot: SkillSlot): number {
+    return this.combat?.getCooldownRemaining(slot) ?? 0;
+  }
+
+  public getSkillCooldownDuration(slot: SkillSlot): number {
+    return getSkill(this.classDef, slot).cooldown;
+  }
+
+  public getBasicAttackRange(): number {
+    const action = getSkill(this.classDef, 'basic').actions[0];
+    if (!action) return 0;
+    if (action.kind === 'arc') return action.range;
+    if (action.kind === 'projectile') return action.range;
+    return action.maxDistance === 0 ? action.radius : action.maxDistance + action.radius;
   }
 
   private useSkill(slot: SkillSlot): boolean {
@@ -519,6 +589,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     ITEM_IDS.forEach((itemId) => {
       this.itemCooldowns[itemId] = Math.max(0, (this.itemCooldowns[itemId] ?? 0) - delta);
     });
+    this.rollCooldownRemaining = Math.max(0, this.rollCooldownRemaining - delta);
   }
 
   public getInventory(): Inventory {
@@ -591,16 +662,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private performRoll() {
     const stateVersion = this.stateVersion;
     this.isRolling = true;
-    this.rollCooldown = true;
+    this.rollCooldownRemaining = ROLL_COOLDOWN;
     this.setVelocityX((this.facingRight ? 1 : -1) * ROLL_SPEED);
 
     this.scene.time.delayedCall(ROLL_DURATION, () => {
       if (stateVersion !== this.stateVersion) return;
       this.isRolling = false;
-    });
-    this.scene.time.delayedCall(ROLL_COOLDOWN, () => {
-      if (stateVersion !== this.stateVersion) return;
-      this.rollCooldown = false;
     });
   }
 
@@ -687,7 +754,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.dashTimer = 0;
     this.isDoubleJumpTinted = false;
     this.isRolling = false;
-    this.rollCooldown = false;
+    this.rollCooldownRemaining = 0;
     this.healthPotionCooldownRemaining = 0;
     this.manaPotionCooldownRemaining = 0;
     this.mpRegenTimer = 0;
@@ -809,6 +876,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
    */
   public shutdownCombat() {
     this.stateVersion++;
+    this.autoHuntDirection = 0;
+    this.aimOverride = undefined;
     this.combat?.shutdown();
     this.combat = undefined;
     this.status.clear();
