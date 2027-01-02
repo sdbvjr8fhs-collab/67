@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
+import type { DamageOptions } from '../systems/combat/types';
 
 const BOSS_WIDTH = 104;
 const BOSS_HEIGHT = 96;
@@ -20,6 +22,9 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
   private telegraph?: Phaser.GameObjects.GameObject;
   private attackHitbox: Phaser.Physics.Arcade.Sprite;
   private projectiles: Phaser.Physics.Arcade.Group;
+  private readonly status = new StatusEffectManager((type, potency) => {
+    if (type === 'poison') this.takeDamage(potency, this.x, { knockback: 0, color: '#58d68d' });
+  });
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     Boss.createTextures(scene);
@@ -49,10 +54,13 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
       return;
     }
 
+    this.status.update(delta);
+    if (!this.isAlive) return;
     this.updateHpBar();
     if (this.isAttacking) return;
 
-    this.attackCooldown -= delta;
+    // 減速 Debuff 會讓 BOSS 的攻擊準備時間變長
+    this.attackCooldown -= delta * this.status.getSpeedMultiplier();
     if (this.attackCooldown <= 0) {
       this.beginAttack(player);
     }
@@ -82,18 +90,26 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     return SLAM_DAMAGE;
   }
 
-  public takeDamage(amount: number, attackerX: number) {
+  public applyStatus(def: StatusEffectDef) {
+    if (this.isAlive) this.status.apply(def);
+  }
+
+  public takeDamage(rawAmount: number, attackerX: number, options: DamageOptions = {}) {
     if (!this.isAlive) return;
 
+    const amount = Math.max(1, Math.round(rawAmount * this.status.getDamageTakenMultiplier()));
+    const knockback = options.knockback ?? 1;
     this.hp = Math.max(0, this.hp - amount);
-    this.setTintFill(0xffffff);
-    this.scene.time.delayedCall(90, () => {
-      if (this.isAlive && !this.isAttacking) this.clearTint();
-    });
+    if (knockback > 0) {
+      this.setTintFill(0xffffff);
+      this.scene.time.delayedCall(90, () => {
+        if (this.isAlive && this.active && !this.isAttacking) this.clearTint();
+      });
+    }
 
     const floatText = this.scene.add.text(this.x, this.y - 70, `-${amount}`, {
       fontSize: '22px',
-      color: '#ff7675',
+      color: options.color ?? '#ff7675',
       fontStyle: 'bold',
       stroke: '#000000',
       strokeThickness: 4
@@ -111,8 +127,10 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
       return;
     }
 
-    const direction = this.x >= attackerX ? 1 : -1;
-    this.setVelocityX(direction * 70);
+    if (knockback > 0 && !this.isAttacking) {
+      const direction = this.x >= attackerX ? 1 : -1;
+      this.setVelocityX(direction * 70 * Math.min(knockback, 1.5));
+    }
   }
 
   public consumeProjectile(projectile: Phaser.GameObjects.GameObject) {
@@ -121,6 +139,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
 
   public override destroy(fromScene?: boolean) {
     this.stateToken++;
+    this.status.clear();
     this.hpBar?.destroy();
     this.telegraph?.destroy();
     this.attackHitbox?.destroy();
@@ -231,6 +250,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
 
   private die() {
     this.stateToken++;
+    this.status.clear();
     this.isAlive = false;
     this.isAttacking = false;
     this.setVelocity(0, 0);

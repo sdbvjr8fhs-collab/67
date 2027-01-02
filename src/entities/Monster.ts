@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
+import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
+import type { DamageOptions } from '../systems/combat/types';
 
 export class Monster extends Phaser.Physics.Arcade.Sprite {
   private hp: number = CONSTANTS.MONSTER_MAX_HP;
@@ -16,6 +18,9 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
   private tintTimer?: Phaser.Time.TimerEvent;
   private respawnTimer?: Phaser.Time.TimerEvent;
   private readonly expReward: number;
+  private readonly status = new StatusEffectManager((type, potency) => {
+    if (type === 'poison') this.takeDamage(potency, this.x, { knockback: 0, color: '#58d68d' });
+  });
 
   constructor(scene: Phaser.Scene, x: number, y: number, patrolDistance: number = 150, expReward: number = 30) {
     if (!scene.textures.exists('slime_tex')) {
@@ -53,17 +58,21 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.hpBar = scene.add.graphics();
   }
 
-  public update(_time: number, _delta: number) {
+  public update(_time: number, delta: number) {
     if (!this.isAlive) {
       this.hpBar.clear();
       return;
     }
 
+    this.status.update(delta);
+    if (!this.isAlive) return;
+    this.updateStatusTint();
+
     const body = this.body as Phaser.Physics.Arcade.Body;
 
     // 受擊硬直期間不覆蓋水平擊退速度
     if (!this.isHitStunned) {
-      this.setVelocityX(this.direction * CONSTANTS.MONSTER_SPEED);
+      this.setVelocityX(this.direction * CONSTANTS.MONSTER_SPEED * this.status.getSpeedMultiplier());
 
       if (this.x <= this.patrolMinX) {
         this.direction = 1;
@@ -83,31 +92,43 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.updateHpBar();
   }
 
-  public takeDamage(amount: number, attackerX: number) {
+  public applyStatus(def: StatusEffectDef) {
+    if (this.isAlive) this.status.apply(def);
+  }
+
+  public takeDamage(rawAmount: number, attackerX: number, options: DamageOptions = {}) {
     if (!this.isAlive) return;
 
+    const amount = Math.max(1, Math.round(rawAmount * this.status.getDamageTakenMultiplier()));
+    const knockback = options.knockback ?? 1;
     this.hp = Math.max(0, this.hp - amount);
-    this.setTintFill(0xffffff);
-    this.tintTimer?.remove(false);
-    this.tintTimer = this.scene.time.delayedCall(100, () => {
-      this.tintTimer = undefined;
-      if (this.isAlive) this.clearTint();
-    });
 
-    // 擊退效果與受擊硬直
-    this.isHitStunned = true;
-    const knockbackDir = this.x >= attackerX ? 1 : -1;
-    this.setVelocity(knockbackDir * CONSTANTS.MONSTER_KNOCKBACK_X, CONSTANTS.MONSTER_KNOCKBACK_Y);
-    this.hitStunTimer?.remove(false);
-    this.hitStunTimer = this.scene.time.delayedCall(CONSTANTS.MONSTER_HIT_STUN, () => {
-      this.hitStunTimer = undefined;
-      this.isHitStunned = false;
-    });
+    if (knockback > 0) {
+      this.setTintFill(0xffffff);
+      this.tintTimer?.remove(false);
+      this.tintTimer = this.scene.time.delayedCall(100, () => {
+        this.tintTimer = undefined;
+        if (this.isAlive) this.clearTint();
+      });
+
+      // 擊退效果與受擊硬直（knockback 為倍率）
+      this.isHitStunned = true;
+      const knockbackDir = this.x >= attackerX ? 1 : -1;
+      this.setVelocity(
+        knockbackDir * CONSTANTS.MONSTER_KNOCKBACK_X * knockback,
+        CONSTANTS.MONSTER_KNOCKBACK_Y * Math.min(1, 0.4 + knockback * 0.3)
+      );
+      this.hitStunTimer?.remove(false);
+      this.hitStunTimer = this.scene.time.delayedCall(CONSTANTS.MONSTER_HIT_STUN, () => {
+        this.hitStunTimer = undefined;
+        this.isHitStunned = false;
+      });
+    }
 
     // 傷害跳字 (Floating text)
     const floatText = this.scene.add.text(this.x, this.y - 20, `-${amount}`, {
       fontSize: '16px',
-      color: '#ff3333',
+      color: options.color ?? '#ff3333',
       fontStyle: 'bold',
       stroke: '#000000',
       strokeThickness: 3
@@ -128,6 +149,7 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
 
   private die() {
     this.isAlive = false;
+    this.status.clear();
     this.isHitStunned = false;
     this.hitStunTimer?.remove(false);
     this.hitStunTimer = undefined;
@@ -155,6 +177,7 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.clearTint();
     this.isAlive = true;
     this.isHitStunned = false;
+    this.status.clear();
     this.hp = this.maxHp;
     this.setPosition(this.spawnX, this.spawnY);
     this.setVelocity(0, 0);
@@ -166,6 +189,7 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
   }
 
   public override destroy(fromScene?: boolean) {
+    this.status.clear();
     this.hitStunTimer?.remove(false);
     this.tintTimer?.remove(false);
     this.respawnTimer?.remove(false);
@@ -180,6 +204,15 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
 
   public getIsAlive(): boolean {
     return this.isAlive;
+  }
+
+  /** 有 Debuff 時以顏色提示（受擊閃白期間不覆蓋）。 */
+  private updateStatusTint() {
+    if (this.tintTimer) return;
+    if (this.status.has('poison')) this.setTint(0x82e0aa);
+    else if (this.status.has('slow')) this.setTint(0x85c1e9);
+    else if (this.status.has('defense-down')) this.setTint(0xf0b27a);
+    else this.clearTint();
   }
 
   private updateHpBar() {

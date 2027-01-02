@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
-import { Player } from '../entities/Player';
+import { Player, SKILL_KEYS, type CooldownAction } from '../entities/Player';
 import { createMenuButton } from '../ui/createMenuButton';
 import { drawItemIcon } from '../ui/drawItemIcon';
 import type { GameScene } from './GameScene';
@@ -97,8 +97,8 @@ export class UIScene extends Phaser.Scene {
       '移動: A / D 或 左右方向鍵',
       '跳躍: W / 空白鍵 / 上方向鍵 (可二段跳)',
       '下跳: 下方向鍵 + 空白鍵 (穿透橘色單向平台)',
-      '攻擊: Z 或 Ctrl',
-      '翻滾: Shift｜技能一: U｜大招: I',
+      '攻擊: 滑鼠左鍵 / Z / Ctrl（朝滑鼠方向）',
+      '翻滾: Shift｜技能一: U｜技能二: O｜大招: I',
       '補給: 1 生命藥水｜2 魔力藥水（消耗道具，可點擊道具欄）',
       '傳送門: 站在傳送門前按 E 或上方向鍵',
       '暫停: ESC 或右上角按鈕'
@@ -249,15 +249,21 @@ export class UIScene extends Phaser.Scene {
   private updateCooldownHud() {
     if (!this.player || !this.cooldownText) return;
 
-    const formatCooldown = (action: 'skill' | 'ultimate' | 'healthPotion' | 'manaPotion') => {
-      const remaining = this.player!.getCooldownRemaining(action);
+    const player = this.player;
+    const formatCooldown = (action: CooldownAction) => {
+      const remaining = player.getCooldownRemaining(action);
       return remaining > 0 ? `${(remaining / 1000).toFixed(1)}秒` : '就緒';
     };
+    const skillLine = (action: 'skillOne' | 'skillTwo' | 'ultimate') =>
+      `${SKILL_KEYS[action]} ${player.getSkillName(action)}(${player.getSkillMpCost(action)}MP)：${formatCooldown(action)}`;
 
     this.cooldownText.setText([
-      `冷卻｜U 技能：${formatCooldown('skill')}　I 大招：${formatCooldown('ultimate')}`,
+      `職業：${player.getClassDefinition().name}${player.getIsCasting() ? '（施法中…）' : ''}`,
+      skillLine('skillOne'),
+      skillLine('skillTwo'),
+      skillLine('ultimate'),
       `1 補血：${formatCooldown('healthPotion')}　2 補藍：${formatCooldown('manaPotion')}`,
-      `技能傷害：${this.player.getSkillOneDamage()}｜大招傷害：${this.player.getUltimateDamage()}`
+      `狀態：${player.getStatusSummary()}`
     ]);
   }
 

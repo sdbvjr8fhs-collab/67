@@ -1,13 +1,20 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
-import { CHARACTERS, DEFAULT_CHARACTER_ID, type CharacterId } from '../data/characters';
+import { CLASSES, CLASS_IDS, DEFAULT_CLASS_ID, type ClassId } from '../data/classes';
 import { DEFAULT_MAP_ID } from '../data/maps';
 import { createMenuButton } from '../ui/createMenuButton';
 
+const SELECT_KEY_NAMES = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX'] as const;
+
 export class TitleScene extends Phaser.Scene {
   private isStarting = false;
-  private selectedCharacterId: CharacterId = DEFAULT_CHARACTER_ID;
+  private selectedClassId: ClassId = DEFAULT_CLASS_ID;
   private selectionText?: Phaser.GameObjects.Text;
+  private taglineText?: Phaser.GameObjects.Text;
+  private skillText?: Phaser.GameObjects.Text;
+  private highlight?: Phaser.GameObjects.Rectangle;
+  private buttonCenters = new Map<ClassId, { x: number; y: number }>();
+  private keyHandlers: Array<{ event: string; handler: (event: KeyboardEvent) => void }> = [];
 
   constructor() {
     super('TitleScene');
@@ -15,7 +22,9 @@ export class TitleScene extends Phaser.Scene {
 
   public create() {
     this.isStarting = false;
-    this.selectedCharacterId = DEFAULT_CHARACTER_ID;
+    this.selectedClassId = DEFAULT_CLASS_ID;
+    this.buttonCenters = new Map();
+    this.keyHandlers = [];
 
     const background = this.add.graphics();
     background.fillStyle(0x1a1a2e, 1);
@@ -25,110 +34,89 @@ export class TitleScene extends Phaser.Scene {
       background.fillTriangle(x, CONSTANTS.GAME_HEIGHT, x + 90, 300, x + 180, CONSTANTS.GAME_HEIGHT);
     }
 
-    const title = this.add.text(
-      CONSTANTS.GAME_WIDTH / 2,
-      120,
-      '楓之谷風格\n2D 橫向捲軸 MVP',
-      {
-        fontSize: '44px',
-        color: '#f1c40f',
-        fontStyle: 'bold',
-        align: 'center',
-        stroke: '#000000',
-        strokeThickness: 6,
-        lineSpacing: 10
-      }
-    );
-    title.setOrigin(0.5);
+    this.add.text(CONSTANTS.GAME_WIDTH / 2, 70, '楓之谷風格 2D 橫向捲軸 MVP', {
+      fontSize: '34px', color: '#f1c40f', fontStyle: 'bold', stroke: '#000000', strokeThickness: 6
+    }).setOrigin(0.5);
 
-    this.add.text(CONSTANTS.GAME_WIDTH / 2, 270, '選擇角色（可按鍵盤 1～4）', {
+    this.add.text(CONSTANTS.GAME_WIDTH / 2, 130, '選擇前期職業（可按鍵盤 1～6）', {
       fontSize: '20px', color: '#ffffff', fontStyle: 'bold'
     }).setOrigin(0.5);
 
-    const characterIds = Object.keys(CHARACTERS) as CharacterId[];
-    characterIds.forEach((characterId, index) => {
-      const character = CHARACTERS[characterId];
-      const button = createMenuButton(
-        this,
-        132 + index * 178,
-        335,
-        `${index + 1}. ${character.name.replace(`玩家${index + 1}・`, '')}`,
-        () => this.selectCharacter(characterId),
-        165
-      );
-      const background = button.list[0] as Phaser.GameObjects.Rectangle;
-      background.setFillStyle(character.primaryColor, 0.85);
+    this.highlight = this.add.rectangle(0, 0, 232, 58, 0x000000, 0).setStrokeStyle(4, 0xf1c40f, 1).setVisible(false);
+
+    CLASS_IDS.forEach((classId, index) => {
+      const def = CLASSES[classId];
+      const x = 140 + (index % 3) * 260;
+      const y = 190 + Math.floor(index / 3) * 72;
+      const button = createMenuButton(this, x, y, `${index + 1}. ${def.name}`, () => this.selectClass(classId), 220);
+      (button.list[0] as Phaser.GameObjects.Rectangle).setFillStyle(def.primaryColor, 0.9);
+      this.buttonCenters.set(classId, { x, y });
     });
 
-    this.selectionText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 395, '', {
-      fontSize: '18px', color: '#f1c40f', fontStyle: 'bold'
+    this.selectionText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 352, '', {
+      fontSize: '20px', color: '#f1c40f', fontStyle: 'bold'
     }).setOrigin(0.5);
-    this.updateSelectedCharacterText();
+    this.taglineText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 388, '', {
+      fontSize: '17px', color: '#ffffff', align: 'center', wordWrap: { width: 720 }
+    }).setOrigin(0.5);
+    this.skillText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 428, '', {
+      fontSize: '14px', color: '#aed6f1', align: 'center', wordWrap: { width: 740 }
+    }).setOrigin(0.5);
+    this.updateSelection();
 
-    createMenuButton(this, CONSTANTS.GAME_WIDTH / 2, 465, '開始遊戲', this.startGame.bind(this));
+    createMenuButton(this, CONSTANTS.GAME_WIDTH / 2, 492, '開始遊戲', this.startGame.bind(this));
 
-    const hint = this.add.text(
-      CONSTANTS.GAME_WIDTH / 2,
-      525,
-      '選擇角色後，點擊開始遊戲或按 Enter',
-      { fontSize: '18px', color: '#dfe6e9' }
-    );
-    hint.setOrigin(0.5);
+    this.add.text(CONSTANTS.GAME_WIDTH / 2, 548, '選擇職業後，點擊開始遊戲或按 Enter', {
+      fontSize: '18px', color: '#dfe6e9'
+    }).setOrigin(0.5);
 
-    this.input.keyboard?.on('keydown-ENTER', this.handleEnter, this);
-    this.input.keyboard?.on('keydown-ONE', this.handleSelectPlayerOne, this);
-    this.input.keyboard?.on('keydown-TWO', this.handleSelectPlayerTwo, this);
-    this.input.keyboard?.on('keydown-THREE', this.handleSelectPlayerThree, this);
-    this.input.keyboard?.on('keydown-FOUR', this.handleSelectPlayerFour, this);
+    this.bindKey('keydown-ENTER', (event) => {
+      if (!event.repeat) this.startGame();
+    });
+    SELECT_KEY_NAMES.forEach((keyName, index) => {
+      this.bindKey(`keydown-${keyName}`, (event) => {
+        const classId = CLASS_IDS[index];
+        if (!event.repeat && classId) this.selectClass(classId);
+      });
+    });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
-  private handleEnter(event: KeyboardEvent) {
-    if (!event.repeat) this.startGame();
-  }
-
-  private handleSelectPlayerOne(event: KeyboardEvent) {
-    if (!event.repeat) this.selectCharacter('player-one');
-  }
-
-  private handleSelectPlayerTwo(event: KeyboardEvent) {
-    if (!event.repeat) this.selectCharacter('player-two');
-  }
-
-  private handleSelectPlayerThree(event: KeyboardEvent) {
-    if (!event.repeat) this.selectCharacter('player-three');
-  }
-
-  private handleSelectPlayerFour(event: KeyboardEvent) {
-    if (!event.repeat) this.selectCharacter('player-four');
+  private bindKey(event: string, handler: (event: KeyboardEvent) => void) {
+    this.input.keyboard?.on(event, handler, this);
+    this.keyHandlers.push({ event, handler });
   }
 
   private startGame() {
     if (this.isStarting) return;
-
     this.isStarting = true;
-    this.input.keyboard?.off('keydown-ENTER', this.handleEnter, this);
-    this.scene.start('GameScene', { mapId: DEFAULT_MAP_ID, characterId: this.selectedCharacterId });
+    this.scene.start('GameScene', { mapId: DEFAULT_MAP_ID, characterId: this.selectedClassId });
   }
 
-  private selectCharacter(characterId: CharacterId) {
+  private selectClass(classId: ClassId) {
     if (this.isStarting) return;
-    this.selectedCharacterId = characterId;
-    this.updateSelectedCharacterText();
+    this.selectedClassId = classId;
+    this.updateSelection();
   }
 
-  private updateSelectedCharacterText() {
-    const character = CHARACTERS[this.selectedCharacterId];
-    this.selectionText?.setText(
-      `已選擇：${character.name}｜HP ${character.maxHp} / MP ${character.maxMp}｜移速 ${character.moveSpeed}`
+  private updateSelection() {
+    const def = CLASSES[this.selectedClassId];
+    this.selectionText?.setText(`${def.name}｜HP ${def.maxHp} / MP ${def.maxMp}｜移速 ${def.moveSpeed}`);
+    this.taglineText?.setText(def.tagline);
+    this.skillText?.setText(
+      `普攻：${def.basicAttack.name}　U：${def.skillOne.name}　O：${def.skillTwo.name}　I：${def.ultimate.name}`
     );
+    const center = this.buttonCenters.get(this.selectedClassId);
+    if (center && this.highlight) this.highlight.setPosition(center.x, center.y).setVisible(true);
   }
 
   private cleanup() {
-    this.input.keyboard?.off('keydown-ENTER', this.handleEnter, this);
-    this.input.keyboard?.off('keydown-ONE', this.handleSelectPlayerOne, this);
-    this.input.keyboard?.off('keydown-TWO', this.handleSelectPlayerTwo, this);
-    this.input.keyboard?.off('keydown-THREE', this.handleSelectPlayerThree, this);
-    this.input.keyboard?.off('keydown-FOUR', this.handleSelectPlayerFour, this);
+    this.keyHandlers.forEach(({ event, handler }) => this.input.keyboard?.off(event, handler, this));
+    this.keyHandlers = [];
+    this.buttonCenters.clear();
+    this.selectionText = undefined;
+    this.taglineText = undefined;
+    this.skillText = undefined;
+    this.highlight = undefined;
   }
 }

@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
-import { CHARACTERS, DEFAULT_CHARACTER_ID, isCharacterId, type CharacterId } from '../data/characters';
+import { CLASSES, DEFAULT_CLASS_ID, isClassId, type ClassId } from '../data/classes';
 import { DEFAULT_MAP_ID, isMapId, MAPS, type MapDefinition, type MapId, type PortalDefinition } from '../data/maps';
 import { Boss } from '../entities/Boss';
 import { Monster } from '../entities/Monster';
 import { Player } from '../entities/Player';
 import type { InventorySnapshot } from '../systems/Inventory';
+import type { CombatTarget } from '../systems/combat/types';
 import { LootSystem } from '../systems/LootSystem';
 import type { UIScene } from './UIScene';
 
@@ -34,7 +35,7 @@ export class GameScene extends Phaser.Scene {
   private bosses?: Phaser.Physics.Arcade.Group;
   private boss?: Boss;
   private currentMap!: MapDefinition;
-  private currentCharacterId: CharacterId = DEFAULT_CHARACTER_ID;
+  private currentCharacterId: ClassId = DEFAULT_CLASS_ID;
   private savedHp?: number;
   private savedMp?: number;
   private savedLevel?: number;
@@ -55,7 +56,7 @@ export class GameScene extends Phaser.Scene {
 
   public init(data: GameSceneData = {}) {
     this.currentMap = MAPS[isMapId(data.mapId) ? data.mapId : DEFAULT_MAP_ID];
-    this.currentCharacterId = isCharacterId(data.characterId) ? data.characterId : DEFAULT_CHARACTER_ID;
+    this.currentCharacterId = isClassId(data.characterId) ? data.characterId : DEFAULT_CLASS_ID;
     this.savedHp = Number.isFinite(data.hp) ? data.hp : undefined;
     this.savedMp = Number.isFinite(data.mp) ? data.mp : undefined;
     this.savedLevel = Number.isFinite(data.level) ? data.level : undefined;
@@ -76,7 +77,7 @@ export class GameScene extends Phaser.Scene {
     this.createMapPlatforms();
 
     const { x, y } = this.currentMap.playerSpawn;
-    this.player = new Player(this, x, y, CHARACTERS[this.currentCharacterId]);
+    this.player = new Player(this, x, y, CLASSES[this.currentCharacterId]);
     if (this.savedLevel !== undefined && this.savedExp !== undefined) {
       this.player.setProgressionState(this.savedLevel, this.savedExp);
     }
@@ -92,6 +93,7 @@ export class GameScene extends Phaser.Scene {
     this.bosses = this.physics.add.group({ runChildUpdate: false });
     this.createMonsters();
     this.createBoss();
+    this.player.setCombatContext(() => this.getCombatTargets(), this.solidPlatforms);
     this.createPortals();
     this.createPhysics();
 
@@ -149,6 +151,19 @@ export class GameScene extends Phaser.Scene {
     this.boss?.update(time, delta, this.player);
   }
 
+  /** 玩家攻擊可命中的存活目標（場景關閉時群組可能已被銷毀，需防呆）。 */
+  private getCombatTargets(): CombatTarget[] {
+    const targets: CombatTarget[] = [];
+    if (this.monsters?.children?.entries) {
+      this.monsters.getChildren().forEach((child) => {
+        const monster = child as Monster;
+        if (monster.active && monster.getIsAlive()) targets.push(monster);
+      });
+    }
+    if (this.boss?.active && this.boss.getIsAlive()) targets.push(this.boss);
+    return targets;
+  }
+
   private createPhysics() {
     const monsters = this.monsters;
     const bosses = this.bosses;
@@ -161,36 +176,12 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(bosses, this.solidPlatforms);
     this.physics.add.collider(bosses, this.oneWayPlatforms);
 
-    this.physics.add.overlap(this.player.getAttackHitbox(), monsters, (_attackBox, monsterObj) => {
-      const monster = monsterObj as Monster;
-      if (monster.getIsAlive() && this.player.canHitTarget(monster)) monster.takeDamage(this.player.getAttackDamage(), this.player.x);
-    });
-    this.physics.add.overlap(this.player.getSkillOneHitbox(), monsters, (_attackBox, monsterObj) => {
-      const monster = monsterObj as Monster;
-      if (monster.getIsAlive() && this.player.canHitSkillOneTarget(monster)) monster.takeDamage(this.player.getSkillOneDamage(), this.player.x);
-    });
-    this.physics.add.overlap(this.player.getUltimateHitbox(), monsters, (_attackBox, monsterObj) => {
-      const monster = monsterObj as Monster;
-      if (monster.getIsAlive() && this.player.canHitUltimateTarget(monster)) monster.takeDamage(this.player.getUltimateDamage(), this.player.x);
-    });
     this.physics.add.overlap(this.player, monsters, (_playerObj, monsterObj) => {
       const monster = monsterObj as Monster;
       if (monster.getIsAlive()) this.player.takeDamage(10, monster.x);
     });
 
     if (!this.boss) return;
-    this.physics.add.overlap(this.player.getAttackHitbox(), bosses, (_attackBox, bossObj) => {
-      const boss = bossObj as Boss;
-      if (boss.getIsAlive() && this.player.canHitTarget(boss)) boss.takeDamage(this.player.getAttackDamage(), this.player.x);
-    });
-    this.physics.add.overlap(this.player.getSkillOneHitbox(), bosses, (_attackBox, bossObj) => {
-      const boss = bossObj as Boss;
-      if (boss.getIsAlive() && this.player.canHitSkillOneTarget(boss)) boss.takeDamage(this.player.getSkillOneDamage(), this.player.x);
-    });
-    this.physics.add.overlap(this.player.getUltimateHitbox(), bosses, (_attackBox, bossObj) => {
-      const boss = bossObj as Boss;
-      if (boss.getIsAlive() && this.player.canHitUltimateTarget(boss)) boss.takeDamage(this.player.getUltimateDamage(), this.player.x);
-    });
     this.physics.add.overlap(this.player, bosses, (_playerObj, bossObj) => {
       const boss = bossObj as Boss;
       if (boss.getIsAlive()) this.player.takeDamage(boss.getContactDamage(), boss.x);
@@ -355,7 +346,7 @@ export class GameScene extends Phaser.Scene {
     if (uiScene?.scene.isActive() && uiScene.input.hitTestPointer(pointer).length > 0) return;
 
     pointer.updateWorldPoint(this.cameras.main);
-    this.player.triggerAttackTowards(pointer.worldX);
+    this.player.triggerAttackTowards();
   }
 
   private handlePlayerDied() {
@@ -397,6 +388,8 @@ export class GameScene extends Phaser.Scene {
 
   private cleanup() {
     this.player?.off('died', this.handlePlayerDied, this);
+    // 先安全銷毀投射物、刀光特效、讀條與狀態效果（scene.restart() 前必須清除）
+    this.player?.shutdownCombat?.();
 
     if (this.monsters?.children?.entries) {
       [...this.monsters.getChildren()].forEach((monster) => {
