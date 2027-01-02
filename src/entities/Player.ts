@@ -1,11 +1,17 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import {
-  ADVANCEMENT_LEVEL, DEFAULT_CLASS_ID, getAdvancementOptions, getSkill, isPlayableClassId, PLAYABLE_CLASSES,
+  ADVANCEMENT_LEVEL, ADVANCED_CLASSES, DEFAULT_CLASS_ID, getAdvancementOptions, getSkill, isPlayableClassId, PLAYABLE_CLASSES,
   SECOND_SKILL_GOLD_COST, SECOND_SKILL_UNLOCK_LEVEL,
-  type AdvancedClassId, type ClassDefinition, type SkillSlot
+  type AdvancedClassId, type ClassDefinition, type ClassId, type SkillSlot
 } from '../data/classes';
+import {
+  ATTACK_SPEED_CAP, computeGearStats, CRAFT_RECIPES, CRIT_RATE_CAP, ENHANCE_MAX, gearSellPrice,
+  getNextEnhanceStep, isEnhanceableItem, isGearKey, rollAffixes,
+  type EquipKey, type GearInstance, type GearKey, type GearState, type StatBlock
+} from '../data/gear';
 import { INITIAL_INVENTORY, ITEMS, ITEM_IDS, type EquipmentSlot, type ItemId } from '../data/items';
+import { GearBag } from '../systems/GearBag';
 import { Inventory, type InventorySnapshot } from '../systems/Inventory';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import { ClassCombat, type CombatOwner } from '../systems/combat/ClassCombat';
@@ -39,7 +45,20 @@ export const SKILL_KEYS = {
 } as const;
 
 export type CooldownAction = 'skillOne' | 'skillTwo' | 'skillThree' | 'ultimate' | 'healthPotion' | 'manaPotion';
-export type EquipmentSnapshot = Partial<Record<EquipmentSlot, ItemId>>;
+export type EquipmentSnapshot = Partial<Record<EquipmentSlot, EquipKey>>;
+
+export interface EnhanceResult {
+  ok: boolean;
+  success: boolean;
+  newLevel: number;
+  reason?: string;
+}
+
+export interface CraftResult {
+  ok: boolean;
+  gear?: GearInstance;
+  reason?: string;
+}
 
 export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -79,6 +98,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private expBoostRemaining = 0;
   private readonly itemCooldowns: Partial<Record<ItemId, number>> = {};
   private readonly equipment: EquipmentSnapshot = {};
+  private readonly gearBag = new GearBag();
+  private enhanceLevels: Partial<Record<ItemId, number>> = {};
   private facingRight = true;
   private hp = 100;
   private maxHp = 100;
@@ -225,6 +246,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.classDef = PLAYABLE_CLASSES[classId];
     (this.body as Phaser.Physics.Arcade.Body).setMaxVelocity(this.classDef.moveSpeed, 10000);
     this.setTexture(Player.ensureTexture(this.scene, this.classDef));
+    const slots: EquipmentSlot[] = ['weapon', 'armor', 'offhand', 'accessory'];
+    slots.forEach((slot) => {
+      const key = this.equipment[slot];
+      if (!key) return;
+      const resolved = this.resolveEquipped(key);
+      if (!resolved || !this.canUseEquipment(resolved.itemId)) {
+        delete this.equipment[slot];
+        if (resolved) this.emit('item-message', `轉職後已自動卸下：${ITEMS[resolved.itemId].name}`);
+      }
+    });
     this.applyLevelStats();
     this.hp = Math.min(this.hp, this.maxHp);
     this.mp = Math.min(this.mp, this.maxMp);
@@ -540,26 +571,111 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     return { ...this.equipment };
   }
 
+  public getGearList(): GearInstance[] {
+    return this.gearBag.list();
+  }
+
+  public getGear(uid: GearKey): GearInstance | undefined {
+    return this.gearBag.get(uid);
+  }
+
+  public getGearState(): GearState {
+    return {
+      instances: this.gearBag.snapshot(),
+      nextUid: this.gearBag.getNextUid(),
+      levels: { ...this.enhanceLevels }
+    };
+  }
+
+  public restoreGearState(state?: GearState) {
+    if (!state || typeof state !== 'object') {
+      this.gearBag.restore([], 1);
+      this.enhanceLevels = {};
+      return;
+    }
+    this.gearBag.restore(Array.isArray(state.instances) ? state.instances : [], state.nextUid);
+    const levels: Partial<Record<ItemId, number>> = {};
+    if (state.levels && typeof state.levels === 'object') {
+      ITEM_IDS.forEach((id) => {
+        const value = state.levels[id];
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+          levels[id] = Math.min(ENHANCE_MAX, Math.floor(value));
+        }
+      });
+    }
+    this.enhanceLevels = levels;
+  }
+
+  public getEnhanceLevel(key: EquipKey): number {
+    if (isGearKey(key)) return this.gearBag.get(key)?.enhanceLevel ?? 0;
+    return this.enhanceLevels[key] ?? 0;
+  }
+
+  public canUseEquipment(itemId: ItemId): boolean {
+    const classIds = ITEMS[itemId]?.classIds;
+    if (!classIds || classIds.length === 0) return true;
+    const baseClassId: ClassId = this.classDef.tier === 'advanced'
+      ? ADVANCED_CLASSES[this.classDef.id as AdvancedClassId].advancesFrom
+      : (this.classDef.id as ClassId);
+    return classIds.includes(baseClassId);
+  }
+
+  public getCritRate(): number {
+    return Math.min(CRIT_RATE_CAP, this.getEquipmentStats().critRate);
+  }
+
+  public getAttackSpeedBonus(): number {
+    return Math.min(ATTACK_SPEED_CAP, this.getEquipmentStats().attackSpeed);
+  }
+
   public restoreEquipment(snapshot: EquipmentSnapshot) {
     const slots: EquipmentSlot[] = ['weapon', 'armor', 'offhand', 'accessory'];
     slots.forEach((slot) => delete this.equipment[slot]);
     slots.forEach((slot) => {
-      const itemId = snapshot[slot];
-      if (itemId && ITEMS[itemId]?.equipmentSlot === slot && this.inventory.has(itemId)) this.equipment[slot] = itemId;
+      const key = snapshot[slot];
+      if (!key) return;
+      if (isGearKey(key)) {
+        const gear = this.gearBag.get(key);
+        if (gear && ITEMS[gear.itemId]?.equipmentSlot === slot && this.canUseEquipment(gear.itemId)) {
+          this.equipment[slot] = key;
+        }
+      } else if (ITEMS[key]?.equipmentSlot === slot && this.inventory.has(key) && this.canUseEquipment(key)) {
+        this.equipment[slot] = key;
+      }
     });
-    this.applyLevelStats();
-    this.hp = Math.min(this.hp, this.maxHp);
-    this.emit('hp-changed', this.hp, this.maxHp);
+    this.refreshEquipmentStats();
   }
 
   public equipItem(itemId: ItemId): boolean {
     const item = ITEMS[itemId];
     if (!item.equipmentSlot || !item.equipmentStats || !this.inventory.has(itemId)) return false;
+    if (!this.canUseEquipment(itemId)) {
+      this.emit('item-message', '此裝備不適用於目前職業');
+      return false;
+    }
     if (this.equipment[item.equipmentSlot] === itemId) return true;
     const previousMaxHp = this.maxHp;
     this.equipment[item.equipmentSlot] = itemId;
     this.applyLevelStats();
-    this.hp = Math.min(this.maxHp, this.hp + (this.maxHp - previousMaxHp));
+    this.hp = Math.min(this.maxHp, this.hp + Math.max(0, this.maxHp - previousMaxHp));
+    this.emit('hp-changed', this.hp, this.maxHp);
+    return true;
+  }
+
+  public equipGear(uid: GearKey): boolean {
+    const gear = this.gearBag.get(uid);
+    if (!gear) return false;
+    const item = ITEMS[gear.itemId];
+    if (!item.equipmentSlot || !item.equipmentStats) return false;
+    if (!this.canUseEquipment(gear.itemId)) {
+      this.emit('item-message', '此裝備不適用於目前職業');
+      return false;
+    }
+    if (this.equipment[item.equipmentSlot] === uid) return true;
+    const previousMaxHp = this.maxHp;
+    this.equipment[item.equipmentSlot] = uid;
+    this.applyLevelStats();
+    this.hp = Math.min(this.maxHp, this.hp + Math.max(0, this.maxHp - previousMaxHp));
     this.emit('hp-changed', this.hp, this.maxHp);
     return true;
   }
@@ -575,7 +691,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   public isEquipped(itemId: ItemId): boolean {
-    return (Object.values(this.equipment) as Array<ItemId | undefined>).includes(itemId);
+    return (Object.values(this.equipment) as Array<EquipKey | undefined>).includes(itemId);
+  }
+
+  public isGearEquipped(uid: GearKey): boolean {
+    return (Object.values(this.equipment) as Array<EquipKey | undefined>).includes(uid);
   }
 
   public sellItem(itemId: ItemId, amount = 1): boolean {
@@ -584,19 +704,99 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const equippedCopiesToKeep = this.isEquipped(itemId) ? 1 : 0;
     if (inventory.getCount(itemId) - amount < equippedCopiesToKeep) return false;
     if (!inventory.remove(itemId, amount)) return false;
+    if (inventory.getCount(itemId) === 0) delete this.enhanceLevels[itemId];
     inventory.add('gold', ITEMS[itemId].sellPrice * amount);
     return true;
   }
 
-  private getEquipmentStats() {
-    return Object.values(this.equipment).reduce((total, itemId) => {
-      if (!itemId) return total;
-      const stats = ITEMS[itemId].equipmentStats;
-      if (stats?.attack) total.attack += stats.attack;
-      if (stats?.defense) total.defense += stats.defense;
-      if (stats?.maxHp) total.maxHp += stats.maxHp;
+  public sellGear(uid: GearKey): boolean {
+    if (this.isGearEquipped(uid)) return false;
+    const gear = this.gearBag.get(uid);
+    if (!gear) return false;
+    if (!this.gearBag.remove(uid)) return false;
+    this.inventory.add('gold', gearSellPrice(gear.itemId, gear.enhanceLevel, gear.affixes));
+    return true;
+  }
+
+  public enhanceEquipment(key: EquipKey): EnhanceResult {
+    const resolved = this.resolveEquipped(key);
+    if (!resolved) return { ok: false, success: false, newLevel: 0, reason: '找不到裝備' };
+    if (!isEnhanceableItem(resolved.itemId)) {
+      return { ok: false, success: false, newLevel: resolved.level, reason: '此裝備不可強化' };
+    }
+    const step = getNextEnhanceStep(resolved.level);
+    if (!step) return { ok: false, success: false, newLevel: resolved.level, reason: '已達強化上限 +5' };
+    if (!this.inventory.has('enhance-stone', step.stones)) {
+      return { ok: false, success: false, newLevel: resolved.level, reason: `強化石不足（需要 ${step.stones}）` };
+    }
+    if (!this.inventory.has('gold', step.gold)) {
+      return { ok: false, success: false, newLevel: resolved.level, reason: `金幣不足（需要 ${step.gold}）` };
+    }
+    this.inventory.remove('enhance-stone', step.stones);
+    this.inventory.remove('gold', step.gold);
+    const success = Math.random() < step.successRate;
+    let newLevel = resolved.level;
+    if (success) {
+      newLevel = resolved.level + 1;
+      if (isGearKey(key)) {
+        const gear = this.gearBag.get(key);
+        if (gear) gear.enhanceLevel = newLevel;
+      } else {
+        this.enhanceLevels[key] = newLevel;
+      }
+    }
+    this.refreshEquipmentStats();
+    return { ok: true, success, newLevel };
+  }
+
+  public craftEquipment(recipeId: string): CraftResult {
+    const recipe = CRAFT_RECIPES.find((candidate) => candidate.id === recipeId);
+    if (!recipe) return { ok: false, reason: '找不到配方' };
+    if (!this.canUseEquipment(recipe.resultId)) return { ok: false, reason: '目前職業無法使用此裝備' };
+    for (const mat of recipe.materials) {
+      if (!this.inventory.has(mat.itemId, mat.amount)) {
+        return { ok: false, reason: `${ITEMS[mat.itemId].name}不足（需要 ${mat.amount}）` };
+      }
+    }
+    if (!this.inventory.has('gold', recipe.gold)) {
+      return { ok: false, reason: `金幣不足（需要 ${recipe.gold}）` };
+    }
+    for (const mat of recipe.materials) {
+      this.inventory.remove(mat.itemId, mat.amount);
+    }
+    this.inventory.remove('gold', recipe.gold);
+    const gear = this.gearBag.add(recipe.resultId, rollAffixes());
+    return { ok: true, gear };
+  }
+
+  private refreshEquipmentStats() {
+    this.applyLevelStats();
+    this.hp = Math.min(this.hp, this.maxHp);
+    this.emit('hp-changed', this.hp, this.maxHp);
+  }
+
+  private resolveEquipped(key: EquipKey): { itemId: ItemId; level: number; affixes: Array<{ type: 'attack' | 'defense' | 'maxHp' | 'critRate' | 'attackSpeed'; value: number }> } | undefined {
+    if (isGearKey(key)) {
+      const gear = this.gearBag.get(key);
+      if (!gear) return undefined;
+      return { itemId: gear.itemId, level: gear.enhanceLevel, affixes: gear.affixes };
+    }
+    return { itemId: key, level: this.enhanceLevels[key] ?? 0, affixes: [] };
+  }
+
+  private getEquipmentStats(): StatBlock {
+    return Object.values(this.equipment).reduce<StatBlock>((total, key) => {
+      if (!key) return total;
+      const resolved = this.resolveEquipped(key);
+      if (!resolved) return total;
+      const stats = computeGearStats(resolved.itemId, resolved.level, resolved.affixes);
+      total.attack += stats.attack;
+      total.defense += stats.defense;
+      total.maxHp += stats.maxHp;
+      total.critRate += stats.critRate;
+      total.attackSpeed += stats.attackSpeed;
       return total;
-    }, { attack: 0, defense: 0, maxHp: 0 });
+    }, { attack: 0, defense: 0, maxHp: 0, critRate: 0, attackSpeed: 0 });
   }
 
   public getMp(): number {

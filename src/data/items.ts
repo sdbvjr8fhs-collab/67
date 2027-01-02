@@ -1,9 +1,13 @@
+import type { ClassId } from './classes';
+
 export type ItemId = 'health-potion' | 'instant-health-potion' | 'mana-potion' | 'berserk-potion' | 'experience-potion'
   | 'enhance-stone' | 'monster-tooth' | 'gold' | 'beginner-sword' | 'iron-sword'
   | 'apprentice-staff' | 'arcane-staff' | 'hunter-pistol' | 'precision-rifle'
   | 'leather-knuckles' | 'iron-gauntlets' | 'shadow-dagger' | 'venom-blade'
   | 'oak-mace' | 'holy-scepter'
-  | 'leather-armor' | 'iron-shield' | 'vitality-charm';
+  | 'leather-armor' | 'iron-shield' | 'vitality-charm'
+  | 'forged-blade' | 'forged-staff' | 'forged-pistol' | 'forged-knuckles'
+  | 'forged-dagger' | 'forged-scepter' | 'forged-armor' | 'forged-charm';
 
 export type ItemShape = 'potion' | 'stone' | 'coin' | 'weapon' | 'armor' | 'charm';
 export type ItemRarity = 'common' | 'uncommon' | 'rare';
@@ -25,6 +29,8 @@ export interface EquipmentStats {
   attack?: number;
   defense?: number;
   maxHp?: number;
+  critRate?: number;
+  attackSpeed?: number;
 }
 
 export interface ItemDefinition {
@@ -40,6 +46,8 @@ export interface ItemDefinition {
   consumable?: ConsumableEffect;
   equipmentSlot?: EquipmentSlot;
   equipmentStats?: EquipmentStats;
+  classIds?: ClassId[];
+  craftOnly?: boolean;
 }
 
 export const ITEM_IDS: ItemId[] = [
@@ -48,7 +56,9 @@ export const ITEM_IDS: ItemId[] = [
   'apprentice-staff', 'arcane-staff', 'hunter-pistol', 'precision-rifle',
   'leather-knuckles', 'iron-gauntlets', 'shadow-dagger', 'venom-blade',
   'oak-mace', 'holy-scepter',
-  'leather-armor', 'iron-shield', 'vitality-charm', 'gold'
+  'leather-armor', 'iron-shield', 'vitality-charm',
+  'forged-blade', 'forged-staff', 'forged-pistol', 'forged-knuckles',
+  'forged-dagger', 'forged-scepter', 'forged-armor', 'forged-charm', 'gold'
 ];
 
 export const ITEMS: Record<ItemId, ItemDefinition> = {
@@ -78,7 +88,7 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
     consumable: { kind: 'experience', expMultiplier: 2, expDuration: 30000, cooldown: 45000 }
   },
   'enhance-stone': {
-    id: 'enhance-stone', name: '強化石', description: '可出售換取金幣，亦可留待未來強化裝備。',
+    id: 'enhance-stone', name: '強化石', description: '可至工匠消耗金幣強化裝備，亦可出售。',
     color: 0x9b59b6, shape: 'stone', rarity: 'rare', category: 'material', sellPrice: 30
   },
   'monster-tooth': {
@@ -159,6 +169,46 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
     id: 'vitality-charm', name: '活力護符', description: '最大 HP +25｜提升冒險續航力。',
     color: 0x85c1e9, shape: 'charm', rarity: 'uncommon', category: 'equipment', sellPrice: 75,
     equipmentSlot: 'accessory', equipmentStats: { maxHp: 25 }
+  },
+  'forged-blade': {
+    id: 'forged-blade', name: '鍛造長劍', description: '工匠打造的劍士專屬長劍。',
+    color: 0x5dade2, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 160,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 20 }, classIds: ['swordsman'], craftOnly: true
+  },
+  'forged-staff': {
+    id: 'forged-staff', name: '鍛造法杖', description: '工匠打造的法師專屬法杖。',
+    color: 0xaf7ac5, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 160,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 22 }, classIds: ['mage'], craftOnly: true
+  },
+  'forged-pistol': {
+    id: 'forged-pistol', name: '鍛造手槍', description: '工匠打造的槍手專屬火器。',
+    color: 0xf5b041, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 160,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 22 }, classIds: ['gunner'], craftOnly: true
+  },
+  'forged-knuckles': {
+    id: 'forged-knuckles', name: '鍛造拳套', description: '工匠打造的格鬥家專屬拳套。',
+    color: 0xec7063, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 160,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 22 }, classIds: ['fighter'], craftOnly: true
+  },
+  'forged-dagger': {
+    id: 'forged-dagger', name: '鍛造短刃', description: '工匠打造的暗夜者專屬短刃。',
+    color: 0x52be80, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 160,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 22 }, classIds: ['nightblade'], craftOnly: true
+  },
+  'forged-scepter': {
+    id: 'forged-scepter', name: '鍛造權杖', description: '工匠打造的聖職者專屬權杖。',
+    color: 0xf7dc6f, shape: 'weapon', rarity: 'rare', category: 'equipment', sellPrice: 160,
+    equipmentSlot: 'weapon', equipmentStats: { attack: 18, maxHp: 30 }, classIds: ['cleric'], craftOnly: true
+  },
+  'forged-armor': {
+    id: 'forged-armor', name: '鍛造鎧甲', description: '工匠打造的堅固鎧甲。',
+    color: 0x85929e, shape: 'armor', rarity: 'rare', category: 'equipment', sellPrice: 180,
+    equipmentSlot: 'armor', equipmentStats: { defense: 14 }, craftOnly: true
+  },
+  'forged-charm': {
+    id: 'forged-charm', name: '鍛造護符', description: '工匠打造的精良護符。',
+    color: 0x76d7c4, shape: 'charm', rarity: 'rare', category: 'equipment', sellPrice: 140,
+    equipmentSlot: 'accessory', equipmentStats: { maxHp: 40, defense: 3 }, craftOnly: true
   },
   gold: {
     id: 'gold', name: '金幣', description: '冒險途中收集的通用貨幣。',

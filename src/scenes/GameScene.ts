@@ -17,6 +17,7 @@ import { Monster } from '../entities/Monster';
 import { Player } from '../entities/Player';
 import type { InventorySnapshot } from '../systems/Inventory';
 import type { EquipmentSnapshot } from '../entities/Player';
+import type { GearState } from '../data/gear';
 import type { CombatTarget } from '../systems/combat/types';
 import { LootSystem } from '../systems/LootSystem';
 import { createGameText } from '../ui/createGameText';
@@ -34,6 +35,7 @@ interface GameSceneData {
   exp?: number;
   inventory?: InventorySnapshot;
   equipment?: EquipmentSnapshot;
+  gear?: GearState;
   skillThreeUnlocked?: boolean;
 }
 
@@ -65,6 +67,7 @@ export class GameScene extends Phaser.Scene {
   private savedExp?: number;
   private savedInventory?: InventorySnapshot;
   private savedEquipment?: EquipmentSnapshot;
+  private savedGear?: GearState;
   private savedSkillThreeUnlocked = false;
   private loot?: LootSystem;
   private portalKey?: Phaser.Input.Keyboard.Key;
@@ -95,6 +98,7 @@ export class GameScene extends Phaser.Scene {
     this.savedExp = Number.isFinite(data.exp) ? data.exp : undefined;
     this.savedInventory = data.inventory && typeof data.inventory === 'object' ? data.inventory : undefined;
     this.savedEquipment = data.equipment && typeof data.equipment === 'object' ? data.equipment : undefined;
+    this.savedGear = data.gear && typeof data.gear === 'object' ? data.gear : undefined;
     this.savedSkillThreeUnlocked = data.skillThreeUnlocked === true;
     this.portals = [];
     this.activePortal = undefined;
@@ -122,6 +126,7 @@ export class GameScene extends Phaser.Scene {
     if (this.savedInventory) {
       this.player.setInventoryState(this.savedInventory);
     }
+    this.player.restoreGearState(this.savedGear);
     if (this.savedEquipment) this.player.restoreEquipment(this.savedEquipment);
     this.player.setSkillThreeUnlocked(this.savedSkillThreeUnlocked);
     if (this.savedHp !== undefined && this.savedMp !== undefined) {
@@ -627,6 +632,7 @@ export class GameScene extends Phaser.Scene {
       exp: this.player.getExp(),
       inventory: this.player.getInventory().snapshot(),
       equipment: this.player.getEquipment(),
+      gear: this.player.getGearState(),
       skillThreeUnlocked: this.player.getSkillThreeUnlocked()
     });
   }
@@ -637,6 +643,7 @@ export class GameScene extends Phaser.Scene {
       ? {
           level: this.player.getLevel(), exp: this.player.getExp(),
           inventory: this.player.getInventory().snapshot(), equipment: this.player.getEquipment(),
+          gear: this.player.getGearState(),
           skillThreeUnlocked: this.player.getSkillThreeUnlocked()
         }
       : {};

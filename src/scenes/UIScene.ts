@@ -4,6 +4,11 @@ import {
   ADVANCEMENT_LEVEL, SECOND_SKILL_GOLD_COST, SECOND_SKILL_UNLOCK_LEVEL, getSkill,
   type AdvancedClassId, type SkillSlot
 } from '../data/classes';
+import {
+  CRAFT_RECIPES, describeGearLines, ENHANCE_MAX, enhancedValue, formatAffix,
+  gearDisplayName, gearRarityOf, gearSellPrice, getNextEnhanceStep, isEnhanceableItem,
+  type EquipKey, type GearKey
+} from '../data/gear';
 import { ITEMS, ITEM_IDS, RARITY_COLORS, type ItemId } from '../data/items';
 import { STATUS_META } from '../systems/StatusEffects';
 import { Player, SKILL_KEYS } from '../entities/Player';
@@ -46,6 +51,10 @@ const SLOT_SIZE = 56;
 const SLOT_GAP = 8;
 const INVENTORY_PANEL_DEPTH = 1600;
 const SHOP_PANEL_DEPTH = 1700;
+const ARTISAN_PANEL_DEPTH = 1750;
+type ArtisanTab = 'enhance' | 'craft';
+const ARTISAN_PAGE_SIZE = 4;
+type InventoryEntry = { kind: 'item'; itemId: ItemId } | { kind: 'gear'; uid: GearKey };
 type ShopCategory = 'consumables' | 'weapons' | 'armor' | 'materials';
 type ShopItemId = Exclude<ItemId, 'gold'>;
 const SHOP_CATEGORIES: Array<{ id: ShopCategory; label: string }> = [
@@ -66,7 +75,7 @@ const SHOP_ITEMS: Record<ShopCategory, ShopItemId[]> = {
   materials: ['enhance-stone']
 };
 const SHOP_SELLABLE_ITEMS = ITEM_IDS.filter((itemId): itemId is ShopItemId =>
-  itemId !== 'gold' && ITEMS[itemId].sellPrice > 0
+  itemId !== 'gold' && !ITEMS[itemId].craftOnly && ITEMS[itemId].sellPrice > 0
 );
 const SHOP_PRICES: Partial<Record<ItemId, number>> = {
   'health-potion': 25, 'instant-health-potion': 30, 'mana-potion': 25, 'berserk-potion': 45, 'experience-potion': 75,
@@ -80,7 +89,7 @@ const SHOP_PRICES: Partial<Record<ItemId, number>> = {
   'leather-armor': 90, 'iron-shield': 200, 'vitality-charm': 170
 };
 const SHOP_PAGE_SIZE = 4;
-const INVENTORY_ITEMS = ITEM_IDS.filter((itemId) => itemId !== 'gold');
+const INVENTORY_ITEMS = ITEM_IDS.filter((itemId) => itemId !== 'gold' && !ITEMS[itemId].craftOnly);
 type InventoryFilter = 'all' | 'consumables' | 'equipment' | 'materials';
 const INVENTORY_FILTERS: Array<{ id: InventoryFilter; label: string }> = [
   { id: 'all', label: '全部' },
@@ -140,6 +149,18 @@ export class UIScene extends Phaser.Scene {
   private shopPreviousButton?: Phaser.GameObjects.Container;
   private shopNextButton?: Phaser.GameObjects.Container;
   private shopPageText?: Phaser.GameObjects.Text;
+  private artisanToggleButton?: Phaser.GameObjects.Container;
+  private artisanPanel?: Phaser.GameObjects.Container;
+  private artisanPanelOpen = false;
+  private artisanContent?: Phaser.GameObjects.Container;
+  private artisanGoldText?: Phaser.GameObjects.Text;
+  private artisanTabButtons: Partial<Record<ArtisanTab, Phaser.GameObjects.Container>> = {};
+  private artisanTab: ArtisanTab = 'enhance';
+  private artisanPage = 0;
+  private artisanPageText?: Phaser.GameObjects.Text;
+  private artisanPrevButton?: Phaser.GameObjects.Container;
+  private artisanNextButton?: Phaser.GameObjects.Container;
+  private inventoryGearActionTexts: Partial<Record<GearKey, Phaser.GameObjects.Text>> = {};
   private inventoryItemCounts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private inventoryActionTexts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private inventoryActionViews: Partial<Record<ItemId, InventoryActionView[]>> = {};
@@ -200,6 +221,18 @@ export class UIScene extends Phaser.Scene {
     this.shopPreviousButton = undefined;
     this.shopNextButton = undefined;
     this.shopPageText = undefined;
+    this.artisanToggleButton = undefined;
+    this.artisanPanel = undefined;
+    this.artisanPanelOpen = false;
+    this.artisanContent = undefined;
+    this.artisanGoldText = undefined;
+    this.artisanTabButtons = {};
+    this.artisanTab = 'enhance';
+    this.artisanPage = 0;
+    this.artisanPageText = undefined;
+    this.artisanPrevButton = undefined;
+    this.artisanNextButton = undefined;
+    this.inventoryGearActionTexts = {};
     this.autoLockEnabled = false;
     this.skillPanel = undefined;
     this.skillPanelStatus = undefined;
@@ -213,6 +246,7 @@ export class UIScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.on('keydown-B', this.handleInventoryKey, this);
     this.input.keyboard?.on('keydown-P', this.handleShopKey, this);
+    this.input.keyboard?.on('keydown-K', this.handleArtisanKey, this);
     this.input.keyboard?.on('keydown', this.handleAutoLockKey, this);
     this.input.keyboard?.on('keydown-H', this.handleInstructionsKey, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
@@ -337,6 +371,16 @@ export class UIScene extends Phaser.Scene {
       42
     ).setScrollFactor(0).setDepth(1001);
 
+    this.artisanToggleButton = this.addUiButton(
+      CONSTANTS.GAME_WIDTH - 550,
+      34,
+      '工匠 (K)',
+      () => this.toggleArtisanPanel(),
+      92,
+      { fontSize: '14px', padding: { x: 5, y: 6 } },
+      40
+    ).setScrollFactor(0).setDepth(1001);
+
     this.inventoryToggleButton = this.addUiButton(
       CONSTANTS.GAME_WIDTH - 450,
       34,
@@ -360,7 +404,7 @@ export class UIScene extends Phaser.Scene {
       `翻滾：Shift｜技能：Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜C ${this.player?.getSkillName('skillThree') ?? '特色技能'}（Lv.${SECOND_SKILL_UNLOCK_LEVEL}）｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
       ...(this.player?.getCharacter().id === 'summoner' ? ['召喚師：讀條完成前或完成後按滑鼠左鍵指定召喚位置'] : []),
       '補給：1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水｜5 雙倍 EXP 藥水',
-      '商店：P｜背包：B｜傳送門：站在門前按 F｜暫停：ESC'
+      '商店：P｜工匠：K｜背包：B｜傳送門：站在門前按 F｜暫停：ESC'
     ], {
       fontSize: '12px', color: '#ffffff', backgroundColor: '#000000cc',
       padding: { x: 8, y: 6 }, lineSpacing: 2, wordWrap: { width: 470 }
@@ -425,6 +469,7 @@ export class UIScene extends Phaser.Scene {
     this.createInventoryHud();
     this.createInventoryPanel();
     this.createShopPanel();
+    this.createArtisanPanel();
   }
 
   private createInventoryHud() {
@@ -632,12 +677,12 @@ export class UIScene extends Phaser.Scene {
   private updateCombatStatusHud() {
     if (!this.player || !this.combatStatusText) return;
     this.combatStatusText.setText(
-      `攻擊 ${Math.round(this.player.getAttackPower())}｜防禦 ${this.player.getDefense()}｜狀態 ${this.player.getStatusSummary()}`
+      `攻擊 ${Math.round(this.player.getAttackPower())}｜防禦 ${this.player.getDefense()}｜暴擊 ${this.player.getCritRate()}%｜攻速 +${this.player.getAttackSpeedBonus()}%｜狀態 ${this.player.getStatusSummary()}`
     );
   }
 
   private toggleInstructions() {
-    if (this.isPauseMenuOpen || this.inventoryPanelOpen || this.shopPanelOpen || this.gameOverMenu || this.clearMenu) return;
+    if (this.isPauseMenuOpen || this.inventoryPanelOpen || this.shopPanelOpen || this.artisanPanelOpen || this.gameOverMenu || this.clearMenu) return;
     const visible = !(this.instructionText?.visible ?? false);
     this.instructionText?.setVisible(visible);
     const buttonText = this.instructionToggleButton?.list[1] as Phaser.GameObjects.Text | undefined;
@@ -716,11 +761,21 @@ export class UIScene extends Phaser.Scene {
       return;
     }
     const item = ITEMS[itemId];
+    const enhanceLevel = item.equipmentSlot ? (this.player?.getEnhanceLevel(itemId) ?? 0) : 0;
     const details = [item.description];
     const stats = item.equipmentStats;
-    if (stats?.attack !== undefined) details.push(`攻擊加成：+${stats.attack}`);
-    if (stats?.defense !== undefined) details.push(`防禦加成：+${stats.defense}`);
+    if (enhanceLevel > 0) details.push(`強化：+${enhanceLevel}`);
+    if (stats?.attack !== undefined) {
+      const value = enhancedValue(stats.attack, enhanceLevel);
+      details.push(enhanceLevel > 0 ? `攻擊加成：+${value}（基礎 ${stats.attack}）` : `攻擊加成：+${value}`);
+    }
+    if (stats?.defense !== undefined) {
+      const value = enhancedValue(stats.defense, enhanceLevel);
+      details.push(enhanceLevel > 0 ? `防禦加成：+${value}（基礎 ${stats.defense}）` : `防禦加成：+${value}`);
+    }
     if (stats?.maxHp !== undefined) details.push(`最大 HP 加成：+${stats.maxHp}`);
+    if (stats?.critRate !== undefined) details.push(`暴擊率加成：+${stats.critRate}%`);
+    if (stats?.attackSpeed !== undefined) details.push(`攻速加成：+${stats.attackSpeed}%`);
     const consumable = item.consumable;
     if (consumable?.hp !== undefined) details.push(`立即恢復：${consumable.hp} HP`);
     if (consumable?.mp !== undefined) details.push(`恢復魔力：${consumable.mp} MP`);
@@ -733,7 +788,7 @@ export class UIScene extends Phaser.Scene {
     if (consumable) details.push(`冷卻時間：${(consumable.cooldown / 1000).toFixed(1)} 秒`);
     if (shopItem) details.push(`售價：${SHOP_PRICES[itemId as ShopItemId] ?? 0} 金幣`);
     details.push(`出售價格：${item.sellPrice} 金幣`);
-    this.showTooltip(item.name, RARITY_COLORS[item.rarity], details, undefined, itemId);
+    this.showTooltip(gearDisplayName(itemId, enhanceLevel), RARITY_COLORS[item.rarity], details, undefined, itemId);
   }
 
   private showTooltip(
@@ -799,6 +854,8 @@ export class UIScene extends Phaser.Scene {
     );
     this.refreshShopSellButtons();
     this.updateItemTooltip();
+    this.artisanGoldText?.setText(`目前金幣：${inventory.getCount('gold')}｜強化石：${inventory.getCount('enhance-stone')}`);
+    if (this.artisanPanelOpen) this.renderArtisanTab();
   }
 
   private createInventoryPanel() {
@@ -885,14 +942,25 @@ export class UIScene extends Phaser.Scene {
     this.updateInventoryHud();
   }
 
-  private getFilteredInventoryItems(): ItemId[] {
-    if (this.inventoryFilter === 'all') return INVENTORY_ITEMS;
-    return INVENTORY_ITEMS.filter((itemId) => {
-      const item = ITEMS[itemId];
-      if (this.inventoryFilter === 'consumables') return item.category === 'consumable';
-      if (this.inventoryFilter === 'equipment') return item.category === 'equipment';
-      return item.category === 'material' || item.category === 'loot';
-    });
+  private getFilteredInventoryEntries(): InventoryEntry[] {
+    const baseEntries: InventoryEntry[] = (this.inventoryFilter === 'all'
+      ? INVENTORY_ITEMS
+      : INVENTORY_ITEMS.filter((itemId) => {
+          const item = ITEMS[itemId];
+          if (this.inventoryFilter === 'consumables') return item.category === 'consumable';
+          if (this.inventoryFilter === 'equipment') return item.category === 'equipment';
+          return item.category === 'material' || item.category === 'loot';
+        })
+    ).map((itemId) => ({ kind: 'item', itemId }));
+
+    if (this.inventoryFilter === 'all' || this.inventoryFilter === 'equipment') {
+      const gearEntries: InventoryEntry[] = (this.player?.getGearList() ?? []).map((gear) => ({
+        kind: 'gear',
+        uid: gear.uid
+      }));
+      return [...baseEntries, ...gearEntries];
+    }
+    return baseEntries;
   }
 
   private renderInventoryPage() {
@@ -902,27 +970,34 @@ export class UIScene extends Phaser.Scene {
     this.inventoryItemCounts = {};
     this.inventoryActionTexts = {};
     this.inventoryActionViews = {};
+    this.inventoryGearActionTexts = {};
 
-    const filteredItems = this.getFilteredInventoryItems();
-    const pageCount = Math.max(1, Math.ceil(filteredItems.length / INVENTORY_PAGE_SIZE));
+    const filteredEntries = this.getFilteredInventoryEntries();
+    const pageCount = Math.max(1, Math.ceil(filteredEntries.length / INVENTORY_PAGE_SIZE));
     this.inventoryPage = Phaser.Math.Clamp(this.inventoryPage, 0, pageCount - 1);
-    const pageItems = filteredItems.slice(
+    const pageEntries = filteredEntries.slice(
       this.inventoryPage * INVENTORY_PAGE_SIZE,
       (this.inventoryPage + 1) * INVENTORY_PAGE_SIZE
     );
 
-    pageItems.forEach((itemId, index) => {
-      const item = ITEMS[itemId];
+    pageEntries.forEach((entry, index) => {
       const column = index % 2;
       const row = Math.floor(index / 2);
       const cardX = 210 + column * 380;
       const rowY = 184 + row * 54;
+      if (entry.kind === 'gear') {
+        this.renderGearRow(inventoryRows, entry.uid, cardX, rowY);
+        return;
+      }
+      const itemId = entry.itemId;
+      const item = ITEMS[itemId];
+      const enhanceLevel = item.equipmentSlot ? (this.player?.getEnhanceLevel(itemId) ?? 0) : 0;
       const itemColor = UI_ITEM_COLORS[itemId] ?? item.color;
       const background = this.add.rectangle(cardX, rowY, 366, 48, 0x263746, 1);
       background.setStrokeStyle(1, UI_ITEM_STROKE_COLORS[itemId] ?? itemColor, 0.9);
       const icon = this.add.graphics();
       drawItemIcon(icon, itemId, cardX - 160, rowY, 24, itemColor);
-      const name = this.addUiText(cardX - 140, rowY - 21, item.name, {
+      const name = this.addUiText(cardX - 140, rowY - 21, gearDisplayName(itemId, enhanceLevel), {
         fontSize: '14px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 5, y: 5 }
       });
       const countText = this.addUiText(cardX + 22, rowY, '0', {
@@ -998,18 +1073,98 @@ export class UIScene extends Phaser.Scene {
     this.updateInventoryActionStates();
   }
 
+  private renderGearRow(
+    inventoryRows: Phaser.GameObjects.Container,
+    uid: GearKey,
+    cardX: number,
+    rowY: number
+  ) {
+    const gear = this.player?.getGear(uid);
+    if (!gear) return;
+    const item = ITEMS[gear.itemId];
+    const rarity = gearRarityOf(gear.affixes);
+    const itemColor = item.color;
+    const background = this.add.rectangle(cardX, rowY, 366, 48, 0x263746, 1);
+    background.setStrokeStyle(1, itemColor, 0.95);
+    const icon = this.add.graphics();
+    drawItemIcon(icon, gear.itemId, cardX - 160, rowY, 24, itemColor);
+    const displayName = gearDisplayName(gear.itemId, gear.enhanceLevel);
+    const name = this.addUiText(cardX - 140, rowY - 21, displayName, {
+      fontSize: '14px', color: RARITY_COLORS[rarity], fontStyle: 'bold', padding: { x: 5, y: 5 }
+    });
+    const affixSummary = gear.affixes.length > 0 ? gear.affixes.map(formatAffix).join('・') : '無詞綴';
+    const subText = this.addUiText(cardX - 140, rowY + 3, affixSummary, {
+      fontSize: '11px', color: '#82e0aa', padding: { x: 5, y: 1 }
+    });
+
+    background.setInteractive({ useHandCursor: true });
+    background.on('pointerover', () => this.showInventoryGearInfo(uid));
+    background.on('pointerout', () => this.inventoryInfoText?.setText('將滑鼠移至物品可查看說明。'));
+    background.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+
+    const equipped = this.player?.isGearEquipped(uid) ?? false;
+    const actionButton = this.addUiButton(cardX + 98, rowY, equipped ? '卸下' : '裝備', () => {
+      if (!this.player || !item.equipmentSlot) return;
+      const success = this.player.isGearEquipped(uid)
+        ? this.player.unequipItem(item.equipmentSlot)
+        : this.player.equipGear(uid);
+      if (success) this.showMessage(`${this.player.isGearEquipped(uid) ? '已裝備' : '已卸下'}：${displayName}`);
+      this.refreshInventoryActions();
+      this.updateHud();
+    }, 62, { fontSize: '13px', padding: { x: 3, y: 4 } }, 30);
+    actionButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.inventoryGearActionTexts[uid] = actionButton.list[1] as Phaser.GameObjects.Text;
+
+    const sellButton = this.addUiButton(cardX + 158, rowY, '出售', () => {
+      if (!this.player) return;
+      const price = gearSellPrice(gear.itemId, gear.enhanceLevel, gear.affixes);
+      if (this.player.sellGear(uid)) {
+        this.showMessage(`出售 ${displayName}，獲得 ${price} 金幣`);
+        this.renderInventoryPage();
+        this.updateHud();
+      } else {
+        this.showMessage('裝備中的物品不可出售');
+      }
+    }, 54, { fontSize: '13px', padding: { x: 3, y: 4 } }, 30);
+    sellButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+
+    inventoryRows.add([background, icon, name, subText, actionButton, sellButton]);
+  }
+
   private showInventoryItemInfo(itemId: ItemId) {
     const item = ITEMS[itemId];
     const count = this.player?.getInventory().getCount(itemId) ?? 0;
+    const enhanceLevel = item.equipmentSlot ? (this.player?.getEnhanceLevel(itemId) ?? 0) : 0;
     const stats = item.equipmentStats;
     const bonuses = [
-      stats?.attack !== undefined ? `攻擊 +${stats.attack}` : '',
-      stats?.defense !== undefined ? `防禦 +${stats.defense}` : '',
-      stats?.maxHp !== undefined ? `最大 HP +${stats.maxHp}` : ''
+      enhanceLevel > 0 ? `強化 +${enhanceLevel}` : '',
+      stats?.attack !== undefined ? `攻擊 +${enhancedValue(stats.attack, enhanceLevel)}` : '',
+      stats?.defense !== undefined ? `防禦 +${enhancedValue(stats.defense, enhanceLevel)}` : '',
+      stats?.maxHp !== undefined ? `最大 HP +${stats.maxHp}` : '',
+      stats?.critRate !== undefined ? `暴擊率 +${stats.critRate}%` : '',
+      stats?.attackSpeed !== undefined ? `攻速 +${stats.attackSpeed}%` : ''
     ].filter(Boolean);
     this.inventoryInfoText?.setText(
-      `${item.name} ×${count}｜${item.description}${bonuses.length ? `｜${bonuses.join('、')}` : ''}｜出售 ${item.sellPrice} 金幣`
+      `${gearDisplayName(itemId, enhanceLevel)} ×${count}｜${item.description}${bonuses.length ? `｜${bonuses.join('、')}` : ''}｜出售 ${item.sellPrice} 金幣`
     );
+  }
+
+  private showInventoryGearInfo(uid: GearKey) {
+    const gear = this.player?.getGear(uid);
+    if (!gear) return;
+    const lines = describeGearLines(gear.itemId, gear.enhanceLevel, gear.affixes);
+    const price = gearSellPrice(gear.itemId, gear.enhanceLevel, gear.affixes);
+    this.inventoryInfoText?.setText(
+      `${gearDisplayName(gear.itemId, gear.enhanceLevel)}｜${lines.join('｜')}｜出售 ${price} 金幣`
+    );
+  }
+
+  private showGearTooltip(uid: GearKey) {
+    const gear = this.player?.getGear(uid);
+    if (!gear) return;
+    const lines = describeGearLines(gear.itemId, gear.enhanceLevel, gear.affixes);
+    lines.push(`出售價格：${gearSellPrice(gear.itemId, gear.enhanceLevel, gear.affixes)} 金幣`);
+    this.showTooltip(gearDisplayName(gear.itemId, gear.enhanceLevel), RARITY_COLORS[gearRarityOf(gear.affixes)], lines);
   }
 
   private updateInventoryActionStates() {
@@ -1036,12 +1191,13 @@ export class UIScene extends Phaser.Scene {
   }
 
   private toggleInventoryPanel() {
-    if (this.shopPanelOpen || this.isPauseMenuOpen || this.advancementMenu || this.gameOverMenu || this.clearMenu) return;
+    if (this.shopPanelOpen || this.artisanPanelOpen || this.isPauseMenuOpen || this.advancementMenu || this.gameOverMenu || this.clearMenu) return;
     if (this.inventoryPanelOpen) {
       this.closeInventoryPanel();
       return;
     }
     this.closeShopPanel();
+    this.closeArtisanPanel();
     this.gameScene?.pauseGame();
     this.inventoryPanelOpen = true;
     this.inventoryPanel?.setVisible(true);
@@ -1084,7 +1240,7 @@ export class UIScene extends Phaser.Scene {
     }
     if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('背包 (B)');
     this.hideTooltip();
-    if (wasOpen && !this.shopPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
+    if (wasOpen && !this.shopPanelOpen && !this.artisanPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
       this.gameScene?.resumeGame();
     }
   }
@@ -1097,7 +1253,7 @@ export class UIScene extends Phaser.Scene {
     }
     if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('背包 (B)');
     this.hideTooltip();
-    if (!this.shopPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
+    if (!this.shopPanelOpen && !this.artisanPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
       this.gameScene?.resumeGame();
     }
   }
@@ -1148,6 +1304,18 @@ export class UIScene extends Phaser.Scene {
       { fontSize: '15px', padding: { x: 8, y: 8 } },
       38
     );
+    const openArtisanButton = this.addUiButton(
+      centerX - 240,
+      centerY - 224,
+      '前往工匠',
+      () => {
+        this.closeShopPanel();
+        this.toggleArtisanPanel();
+      },
+      100,
+      { fontSize: '14px', padding: { x: 6, y: 6 } },
+      38
+    );
 
     const categories = SHOP_CATEGORIES.map((category, index) => {
       const button = this.addUiButton(centerX - 225 + index * 150, centerY - 139, category.label, () => {
@@ -1182,7 +1350,7 @@ export class UIScene extends Phaser.Scene {
     this.shopMode = 'buy';
     this.shopPage = 0;
     this.shopPanel = this.add.container(0, 0, [
-      overlay, panel, title, this.shopGoldText, closeButton, ...categories,
+      overlay, panel, title, this.shopGoldText, closeButton, openArtisanButton, ...categories,
       this.shopBuyModeButton, this.shopSellModeButton,
       this.shopPreviousButton, this.shopPageText, this.shopNextButton, this.shopContent
     ]);
@@ -1328,6 +1496,7 @@ export class UIScene extends Phaser.Scene {
     }
     if (this.isPauseMenuOpen || this.advancementMenu || this.gameOverMenu || this.clearMenu) return;
     this.hideInventoryPanelImmediately();
+    this.closeArtisanPanel();
     this.gameScene?.pauseGame();
     this.shopPanelOpen = true;
     this.shopPanel?.setVisible(true);
@@ -1339,7 +1508,7 @@ export class UIScene extends Phaser.Scene {
     this.shopPanelOpen = false;
     this.shopPanel?.setVisible(false);
     this.hideTooltip();
-    if (wasOpen && !this.inventoryPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
+    if (wasOpen && !this.inventoryPanelOpen && !this.artisanPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
       this.gameScene?.resumeGame();
     }
   }
@@ -1359,13 +1528,272 @@ export class UIScene extends Phaser.Scene {
     this.showMessage(`購買成功：${ITEMS[itemId].name}`);
   }
 
+  private handleArtisanKey(event: KeyboardEvent) {
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || this.isUiTextInputFocused()) return;
+    this.toggleArtisanPanel();
+  }
+
+  private createArtisanPanel() {
+    const centerX = CONSTANTS.GAME_WIDTH / 2;
+    const centerY = CONSTANTS.GAME_HEIGHT / 2;
+    const overlay = this.add.rectangle(centerX, centerY, CONSTANTS.GAME_WIDTH, CONSTANTS.GAME_HEIGHT, 0x000000, 0.6)
+      .setInteractive();
+    overlay.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    const panel = this.add.rectangle(centerX, centerY, 650, 500, 0x17202a, 0.98);
+    panel.setStrokeStyle(3, 0xe67e22, 1);
+
+    const title = this.addUiText(centerX, centerY - 224, '工匠工坊', {
+      fontSize: '20px', color: '#f39c12', fontStyle: 'bold', padding: { x: 10, y: 10 }
+    }).setOrigin(0.5);
+    this.artisanGoldText = this.addUiText(centerX - 294, centerY - 181, '', {
+      fontSize: '15px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 8, y: 8 }
+    }).setOrigin(0, 0.5);
+    const closeButton = this.addUiButton(
+      centerX + 280, centerY - 224, '關閉', () => this.closeArtisanPanel(),
+      76, { fontSize: '15px', padding: { x: 8, y: 8 } }, 38
+    );
+
+    const tabs: Array<{ id: ArtisanTab; label: string }> = [
+      { id: 'enhance', label: '強化裝備' },
+      { id: 'craft', label: '打造新裝備' }
+    ];
+    this.artisanTabButtons = {};
+    const tabButtons = tabs.map((tab, index) => {
+      const button = this.addUiButton(centerX - 110 + index * 220, centerY - 139, tab.label, () => {
+        this.artisanTab = tab.id;
+        this.artisanPage = 0;
+        this.renderArtisanTab();
+      }, 190, { fontSize: '15px', padding: { x: 7, y: 7 } }, 38);
+      button.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+      this.artisanTabButtons[tab.id] = button;
+      return button;
+    });
+
+    this.artisanPrevButton = this.addUiButton(centerX - 122, centerY + 207, '上一頁', () => {
+      this.artisanPage = Math.max(0, this.artisanPage - 1);
+      this.renderArtisanTab();
+    }, 96, { fontSize: '13px', padding: { x: 4, y: 5 } }, 32);
+    this.artisanNextButton = this.addUiButton(centerX + 122, centerY + 207, '下一頁', () => {
+      this.artisanPage += 1;
+      this.renderArtisanTab();
+    }, 96, { fontSize: '13px', padding: { x: 4, y: 5 } }, 32);
+    this.artisanPrevButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.artisanNextButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.artisanPageText = this.addUiText(centerX, centerY + 207, '', {
+      fontSize: '13px', color: '#ffffff', fontStyle: 'bold', padding: { x: 4, y: 5 }
+    }).setOrigin(0.5);
+    this.artisanContent = this.add.container(0, 0);
+    this.artisanPanel = this.add.container(0, 0, [
+      overlay, panel, title, this.artisanGoldText, closeButton, ...tabButtons,
+      this.artisanPrevButton, this.artisanPageText, this.artisanNextButton, this.artisanContent
+    ]);
+    this.artisanPanel.setScrollFactor(0).setDepth(ARTISAN_PANEL_DEPTH).setVisible(false);
+    this.renderArtisanTab();
+  }
+
+  private toggleArtisanPanel() {
+    if (this.artisanPanelOpen) {
+      this.closeArtisanPanel();
+      return;
+    }
+    if (this.isPauseMenuOpen || this.advancementMenu || this.gameOverMenu || this.clearMenu) return;
+    this.hideInventoryPanelImmediately();
+    this.closeShopPanel();
+    this.gameScene?.pauseGame();
+    this.artisanPanelOpen = true;
+    this.artisanPanel?.setVisible(true);
+    this.renderArtisanTab();
+    this.scene.bringToTop();
+  }
+
+  private closeArtisanPanel() {
+    const wasOpen = this.artisanPanelOpen;
+    this.artisanPanelOpen = false;
+    this.artisanPanel?.setVisible(false);
+    this.hideTooltip();
+    if (wasOpen && !this.inventoryPanelOpen && !this.shopPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
+      this.gameScene?.resumeGame();
+    }
+  }
+
+  private renderArtisanTab() {
+    if (!this.artisanContent || !this.player) return;
+    this.hideTooltip();
+    this.artisanContent.removeAll(true);
+    const inventory = this.player.getInventory();
+    this.artisanGoldText?.setText(`目前金幣：${inventory.getCount('gold')}｜強化石：${inventory.getCount('enhance-stone')}`);
+    (['enhance', 'craft'] as ArtisanTab[]).forEach((tab) => {
+      const bg = this.artisanTabButtons[tab]?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+      bg?.setFillStyle(tab === this.artisanTab ? 0xd35400 : 0x2c3e50);
+    });
+    if (this.artisanTab === 'enhance') this.renderEnhanceRows();
+    else this.renderCraftRows();
+  }
+
+  private renderEnhanceRows() {
+    if (!this.artisanContent || !this.player) return;
+    const player = this.player;
+    const inventory = player.getInventory();
+    const centerX = CONSTANTS.GAME_WIDTH / 2;
+    const centerY = CONSTANTS.GAME_HEIGHT / 2;
+
+    const entries: Array<{ key: EquipKey; itemId: ItemId; level: number; uid?: GearKey }> = [];
+    INVENTORY_ITEMS.forEach((itemId) => {
+      if (ITEMS[itemId].category === 'equipment' && isEnhanceableItem(itemId) && inventory.getCount(itemId) > 0) {
+        entries.push({ key: itemId, itemId, level: player.getEnhanceLevel(itemId) });
+      }
+    });
+    player.getGearList().forEach((gear) => {
+      if (isEnhanceableItem(gear.itemId)) {
+        entries.push({ key: gear.uid, itemId: gear.itemId, level: gear.enhanceLevel, uid: gear.uid });
+      }
+    });
+
+    const pageCount = Math.max(1, Math.ceil(entries.length / ARTISAN_PAGE_SIZE));
+    this.artisanPage = Phaser.Math.Clamp(this.artisanPage, 0, pageCount - 1);
+    const pageItems = entries.slice(this.artisanPage * ARTISAN_PAGE_SIZE, (this.artisanPage + 1) * ARTISAN_PAGE_SIZE);
+
+    if (pageItems.length === 0) {
+      const emptyText = this.addUiText(centerX, centerY + 20, '目前沒有可強化的裝備（需含攻擊或防禦加成）。', {
+        fontSize: '15px', color: '#bdc3c7', padding: { x: 6, y: 6 }
+      }).setOrigin(0.5);
+      this.artisanContent.add(emptyText);
+    }
+
+    pageItems.forEach((entry, index) => {
+      const item = ITEMS[entry.itemId];
+      const rowY = centerY - 58 + index * 68;
+      const bg = this.add.rectangle(centerX, rowY, 596, 58, 0x263746, 1);
+      bg.setStrokeStyle(1, item.color, 0.9);
+      const icon = this.add.graphics();
+      drawItemIcon(icon, entry.itemId, centerX - 270, rowY, 28, item.color);
+      const titleText = gearDisplayName(entry.itemId, entry.level);
+      const gear = entry.uid ? player.getGear(entry.uid) : undefined;
+      const nameColor = gear ? RARITY_COLORS[gearRarityOf(gear.affixes)] : RARITY_COLORS[item.rarity];
+      const name = this.addUiText(centerX - 242, rowY - 22, titleText, {
+        fontSize: '14px', color: nameColor, fontStyle: 'bold', padding: { x: 4, y: 4 }
+      });
+
+      const step = getNextEnhanceStep(entry.level);
+      const base = item.equipmentStats;
+      const previewParts: string[] = [];
+      if (base?.attack !== undefined) {
+        const cur = enhancedValue(base.attack, entry.level);
+        previewParts.push(step ? `攻 +${cur}→+${enhancedValue(base.attack, entry.level + 1)}` : `攻 +${cur}`);
+      }
+      if (base?.defense !== undefined) {
+        const cur = enhancedValue(base.defense, entry.level);
+        previewParts.push(step ? `防 +${cur}→+${enhancedValue(base.defense, entry.level + 1)}` : `防 +${cur}`);
+      }
+      const infoText = step
+        ? `${previewParts.join(' ')}｜石×${step.stones} 金${step.gold}｜成功率 ${Math.round(step.successRate * 100)}%`
+        : `${previewParts.join(' ')}｜已達上限 +${ENHANCE_MAX}`;
+      const detail = this.addUiText(centerX - 242, rowY + 3, infoText, {
+        fontSize: '12px', color: step ? '#d5dbdb' : '#82e0aa', padding: { x: 4, y: 2 }
+      });
+
+      bg.setInteractive({ useHandCursor: true });
+      bg.on('pointerover', () => {
+        if (entry.uid) this.showGearTooltip(entry.uid);
+        else this.showItemTooltip(entry.itemId, false);
+      });
+      bg.on('pointerout', () => this.hideTooltip());
+      bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+
+      const btn = this.addUiButton(centerX + 236, rowY, step ? '強化' : '已滿', () => {
+        const result = player.enhanceEquipment(entry.key);
+        if (!result.ok) {
+          this.showMessage(result.reason ?? '強化失敗');
+        } else if (result.success) {
+          this.showMessage(`強化成功：${gearDisplayName(entry.itemId, result.newLevel)}`);
+        } else {
+          this.showMessage('強化失敗（等級不變）');
+        }
+        this.renderArtisanTab();
+        this.updateHud();
+      }, 96, { fontSize: '14px', padding: { x: 4, y: 5 } }, 36);
+      btn.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+      if (!step) {
+        btn.disableInteractive();
+        btn.setAlpha(0.45);
+      }
+
+      this.artisanContent?.add([bg, icon, name, detail, btn]);
+    });
+
+    this.artisanPageText?.setText(`${this.artisanPage + 1} / ${pageCount}`);
+    this.setInventoryNavigationButton(this.artisanPrevButton, this.artisanPage > 0);
+    this.setInventoryNavigationButton(this.artisanNextButton, this.artisanPage < pageCount - 1);
+  }
+
+  private renderCraftRows() {
+    if (!this.artisanContent || !this.player) return;
+    const player = this.player;
+    const inventory = player.getInventory();
+    const centerX = CONSTANTS.GAME_WIDTH / 2;
+    const centerY = CONSTANTS.GAME_HEIGHT / 2;
+
+    const recipes = CRAFT_RECIPES.filter((recipe) => player.canUseEquipment(recipe.resultId));
+    const pageCount = Math.max(1, Math.ceil(recipes.length / ARTISAN_PAGE_SIZE));
+    this.artisanPage = Phaser.Math.Clamp(this.artisanPage, 0, pageCount - 1);
+    const pageItems = recipes.slice(this.artisanPage * ARTISAN_PAGE_SIZE, (this.artisanPage + 1) * ARTISAN_PAGE_SIZE);
+
+    pageItems.forEach((recipe, index) => {
+      const item = ITEMS[recipe.resultId];
+      const rowY = centerY - 58 + index * 68;
+      const bg = this.add.rectangle(centerX, rowY, 596, 58, 0x263746, 1);
+      bg.setStrokeStyle(1, item.color, 0.9);
+      const icon = this.add.graphics();
+      drawItemIcon(icon, recipe.resultId, centerX - 270, rowY, 28, item.color);
+      const name = this.addUiText(centerX - 242, rowY - 22, item.name, {
+        fontSize: '14px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 4, y: 4 }
+      });
+
+      const missingAny = recipe.materials.some((mat) => !inventory.has(mat.itemId, mat.amount))
+        || !inventory.has('gold', recipe.gold);
+      const matText = recipe.materials.map((mat) => {
+        const have = inventory.getCount(mat.itemId);
+        return `${ITEMS[mat.itemId].name} ${have}/${mat.amount}`;
+      }).join('・');
+      const detail = this.addUiText(centerX - 242, rowY + 3, `${matText}｜金幣 ${recipe.gold}（贈 1~2 詞綴）`, {
+        fontSize: '12px', color: missingAny ? '#f1948a' : '#d5dbdb', padding: { x: 4, y: 2 }
+      });
+
+      bg.setInteractive({ useHandCursor: true });
+      bg.on('pointerover', () => this.showItemTooltip(recipe.resultId, false));
+      bg.on('pointerout', () => this.hideTooltip());
+      bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+
+      const btn = this.addUiButton(centerX + 236, rowY, '打造', () => {
+        const result = player.craftEquipment(recipe.id);
+        if (!result.ok || !result.gear) {
+          this.showMessage(result.reason ?? '打造失敗');
+        } else {
+          const affixText = result.gear.affixes.map(formatAffix).join('、');
+          this.showMessage(`打造成功：${ITEMS[result.gear.itemId].name}（${affixText}）`);
+        }
+        this.renderArtisanTab();
+        this.updateHud();
+      }, 96, { fontSize: '14px', padding: { x: 4, y: 5 } }, 36);
+      btn.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+
+      this.artisanContent?.add([bg, icon, name, detail, btn]);
+    });
+
+    this.artisanPageText?.setText(`${this.artisanPage + 1} / ${pageCount}`);
+    this.setInventoryNavigationButton(this.artisanPrevButton, this.artisanPage > 0);
+    this.setInventoryNavigationButton(this.artisanNextButton, this.artisanPage < pageCount - 1);
+  }
+
   private showMessage(message: string) {
     if (!this.messageText) return;
-    const depth = this.shopPanelOpen
-      ? SHOP_PANEL_DEPTH + 1
-      : this.inventoryPanelOpen
-        ? INVENTORY_PANEL_DEPTH + 1
-        : 1003;
+    const depth = this.artisanPanelOpen
+      ? ARTISAN_PANEL_DEPTH + 1
+      : this.shopPanelOpen
+        ? SHOP_PANEL_DEPTH + 1
+        : this.inventoryPanelOpen
+          ? INVENTORY_PANEL_DEPTH + 1
+          : 1003;
     this.messageText.setDepth(depth);
     this.messageText.setText(message).setVisible(true).setAlpha(1);
     this.tweens.killTweensOf(this.messageText);
@@ -1396,6 +1824,18 @@ export class UIScene extends Phaser.Scene {
     this.shopNextButton = undefined;
     this.shopPageText = undefined;
     this.shopPanelOpen = false;
+    this.artisanPanel?.destroy();
+    this.artisanPanel = undefined;
+    this.artisanContent = undefined;
+    this.artisanToggleButton?.destroy();
+    this.artisanToggleButton = undefined;
+    this.artisanGoldText = undefined;
+    this.artisanTabButtons = {};
+    this.artisanPrevButton = undefined;
+    this.artisanNextButton = undefined;
+    this.artisanPageText = undefined;
+    this.artisanPanelOpen = false;
+    this.inventoryGearActionTexts = {};
     if (this.inventoryPanel) this.tweens.killTweensOf(this.inventoryPanel);
     this.inventoryPanel?.destroy();
     this.inventoryPanel = undefined;
@@ -1425,6 +1865,9 @@ export class UIScene extends Phaser.Scene {
       if (item.equipmentSlot) {
         this.inventoryActionTexts[itemId]?.setText(this.player?.isEquipped(itemId) ? '卸下' : '裝備');
       }
+    });
+    this.player.getGearList().forEach((gear) => {
+      this.inventoryGearActionTexts[gear.uid]?.setText(this.player?.isGearEquipped(gear.uid) ? '卸下' : '裝備');
     });
   }
 
@@ -1501,6 +1944,7 @@ export class UIScene extends Phaser.Scene {
     if (this.advancementMenu || !this.player || this.isPauseMenuOpen || this.gameOverMenu || this.clearMenu) return;
     this.hideInventoryPanelImmediately();
     this.closeShopPanel();
+    this.closeArtisanPanel();
     const options = this.player.getAvailableAdvancements();
     if (options.length === 0) return;
 
@@ -1592,6 +2036,11 @@ export class UIScene extends Phaser.Scene {
       return;
     }
 
+    if (this.artisanPanelOpen) {
+      this.closeArtisanPanel();
+      return;
+    }
+
     if (this.advancementMenu) {
       this.closeAdvancementMenu();
       return;
@@ -1609,6 +2058,7 @@ export class UIScene extends Phaser.Scene {
 
     this.hideInventoryPanelImmediately();
     this.closeShopPanel();
+    this.closeArtisanPanel();
     this.isPauseMenuOpen = true;
     this.gameScene?.pauseGame();
     this.pauseMenu = this.createModal('暫停', [
@@ -1633,6 +2083,7 @@ export class UIScene extends Phaser.Scene {
     if (this.gameOverMenu) return;
     this.hideInventoryPanelImmediately();
     this.closeShopPanel();
+    this.closeArtisanPanel();
     this.hideTooltip();
 
     if (this.isPauseMenuOpen) {
@@ -1652,6 +2103,7 @@ export class UIScene extends Phaser.Scene {
     if (this.clearMenu) return;
     this.hideInventoryPanelImmediately();
     this.closeShopPanel();
+    this.closeArtisanPanel();
     this.hideTooltip();
     this.isPauseMenuOpen = false;
     this.pauseMenu?.destroy();
@@ -1738,6 +2190,7 @@ export class UIScene extends Phaser.Scene {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.off('keydown-B', this.handleInventoryKey, this);
     this.input.keyboard?.off('keydown-P', this.handleShopKey, this);
+    this.input.keyboard?.off('keydown-K', this.handleArtisanKey, this);
     this.input.keyboard?.off('keydown', this.handleAutoLockKey, this);
     this.input.keyboard?.off('keydown-H', this.handleInstructionsKey, this);
     this.unbindGameEvents();

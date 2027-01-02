@@ -3,6 +3,7 @@ import type {
   ArcAction, AreaAction, AttackDef, ClassDefinition, ProjectileAction, SkillSlot
 } from '../../data/classes';
 import { getSkill } from '../../data/classes';
+import { CRIT_DAMAGE_MULTIPLIER, MIN_BASIC_COOLDOWN } from '../../data/gear';
 import type { StatusEffectDef } from '../StatusEffects';
 import { CastBar } from './CastBar';
 import { ProjectileSystem } from './ProjectileSystem';
@@ -18,6 +19,8 @@ export interface CombatOwner extends Phaser.GameObjects.Sprite {
   healSelf(amount: number): void;
   applySelfStatus(def: StatusEffectDef): void;
   dashAlong(dirX: number, speed: number): void;
+  getCritRate?(): number;
+  getAttackSpeedBonus?(): number;
 }
 
 type AnyAction = ArcAction | AreaAction | ProjectileAction;
@@ -150,7 +153,10 @@ export class ClassCombat {
 
   private execute(slot: SkillSlot, skill: AttackDef, aim: AimInfo): boolean {
     if (!this.owner.spendMp(skill.mpCost)) return false;
-    this.cooldowns[slot] = skill.cooldown;
+    const speedBonus = slot === 'basic' ? (this.owner.getAttackSpeedBonus?.() ?? 0) : 0;
+    this.cooldowns[slot] = slot === 'basic'
+      ? Math.max(MIN_BASIC_COOLDOWN, Math.round(skill.cooldown / (1 + speedBonus / 100)))
+      : skill.cooldown;
 
     let damageScale = skill.damage;
     let knockbackScale = 1;
@@ -271,7 +277,15 @@ export class ClassCombat {
 
   private hit(target: CombatTarget, damage: number, knockback: number, statuses?: StatusEffectDef[]) {
     if (!target.active || !target.getIsAlive()) return;
-    if (damage > 0) target.takeDamage(damage, this.owner.x, { knockback });
+    if (damage > 0) {
+      const critRate = this.owner.getCritRate?.() ?? 0;
+      const isCrit = critRate > 0 && Math.random() * 100 < critRate;
+      const finalDamage = isCrit ? Math.round(damage * CRIT_DAMAGE_MULTIPLIER) : damage;
+      target.takeDamage(finalDamage, this.owner.x, { knockback, ...(isCrit ? { color: '#ff5555' } : {}) });
+      if (isCrit && target.active) {
+        this.effects.floatText(target.x, target.y - 40, 'CRIT!', '#ff5555', 14);
+      }
+    }
     if (!target.active || !target.getIsAlive()) return;
     statuses?.forEach((def) => target.applyStatus(def));
   }
