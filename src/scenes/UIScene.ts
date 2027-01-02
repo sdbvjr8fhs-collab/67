@@ -53,7 +53,7 @@ const SHOP_CATEGORIES: Array<{ id: ShopCategory; label: string }> = [
   { id: 'armor', label: '防具' }, { id: 'materials', label: '材料' }
 ];
 const SHOP_ITEMS: Record<ShopCategory, ShopItemId[]> = {
-  consumables: ['health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion'],
+  consumables: ['health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion', 'experience-potion'],
   weapons: [
     'beginner-sword', 'iron-sword',
     'apprentice-staff', 'arcane-staff',
@@ -69,7 +69,7 @@ const SHOP_SELLABLE_ITEMS = ITEM_IDS.filter((itemId): itemId is ShopItemId =>
   itemId !== 'gold' && ITEMS[itemId].sellPrice > 0
 );
 const SHOP_PRICES: Partial<Record<ItemId, number>> = {
-  'health-potion': 25, 'instant-health-potion': 30, 'mana-potion': 25, 'berserk-potion': 45,
+  'health-potion': 25, 'instant-health-potion': 30, 'mana-potion': 25, 'berserk-potion': 45, 'experience-potion': 75,
   'enhance-stone': 50,
   'beginner-sword': 80, 'iron-sword': 220,
   'apprentice-staff': 90, 'arcane-staff': 240,
@@ -89,10 +89,10 @@ const INVENTORY_FILTERS: Array<{ id: InventoryFilter; label: string }> = [
   { id: 'materials', label: '材料' }
 ];
 const INVENTORY_PAGE_SIZE = 8;
-const UI_ITEM_COLORS: Partial<Record<ItemId, number>> = { 'berserk-potion': 0xb05cff };
-const UI_ITEM_STROKE_COLORS: Partial<Record<ItemId, number>> = { 'berserk-potion': 0xd7a1ff };
+const UI_ITEM_COLORS: Partial<Record<ItemId, number>> = { 'berserk-potion': 0xb05cff, 'experience-potion': 0x00d9ff };
+const UI_ITEM_STROKE_COLORS: Partial<Record<ItemId, number>> = { 'berserk-potion': 0xd7a1ff, 'experience-potion': 0x8df3ff };
 const QUICK_SLOT_ITEMS: ItemId[] = [
-  'health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion'
+  'health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion', 'experience-potion'
 ];
 
 export class UIScene extends Phaser.Scene {
@@ -213,6 +213,7 @@ export class UIScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.on('keydown-B', this.handleInventoryKey, this);
     this.input.keyboard?.on('keydown-P', this.handleShopKey, this);
+    this.input.keyboard?.on('keydown', this.handleAutoLockKey, this);
     this.input.keyboard?.on('keydown-H', this.handleInstructionsKey, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
@@ -221,11 +222,13 @@ export class UIScene extends Phaser.Scene {
     this.updateSkillHud();
     this.refreshSkillPanel();
     this.updateCombatStatusHud();
-    this.updateAutoLockButton();
   }
 
   private toggleAutoLock() {
-    if (this.isPauseMenuOpen || this.inventoryPanelOpen || this.shopPanelOpen || this.gameOverMenu || this.clearMenu) return;
+    if (
+      this.isPauseMenuOpen || this.inventoryPanelOpen || this.shopPanelOpen || this.skillPanel ||
+      this.advancementMenu || this.gameOverMenu || this.clearMenu
+    ) return;
     this.gameScene?.setAutoLockEnabled(!this.gameScene.getAutoLockEnabled());
     this.updateAutoLockButton();
   }
@@ -352,10 +355,10 @@ export class UIScene extends Phaser.Scene {
     this.instructionText = this.addUiText(16, 136, [
       '【楓之谷風格 2D 橫向捲軸】',
       '移動：WASD / 方向鍵｜跳躍：W / 空白鍵 / ↑（可二段跳）',
-      '下跳：S / ↓ + 跳躍｜攻擊：滑鼠左鍵 / Z / Ctrl',
-      '方向：滑鼠左鍵 / Z / Ctrl 朝滑鼠；自動鎖敵時瞄準畫面內最近敵人',
+      '下跳：S / ↓ + 跳躍｜攻擊：滑鼠左鍵 / Z',
+      '自動鎖敵：Ctrl 切換，瞄準畫面內最近敵人（含 Boss）',
       `翻滾：Shift｜技能：Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜C ${this.player?.getSkillName('skillThree') ?? '特色技能'}（Lv.${SECOND_SKILL_UNLOCK_LEVEL}）｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
-      '補給：1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水',
+      '補給：1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水｜5 雙倍 EXP 藥水',
       '商店：P｜背包：B｜傳送門：站在門前按 F｜暫停：ESC'
     ], {
       fontSize: '12px', color: '#ffffff', backgroundColor: '#000000cc',
@@ -365,7 +368,7 @@ export class UIScene extends Phaser.Scene {
     this.shopToggleButton = this.addUiButton(
       CONSTANTS.GAME_WIDTH - 350,
       34,
-      '商店',
+      '商店 (P)',
       () => this.toggleShopPanel(),
       96,
       { fontSize: '16px', padding: { x: 8, y: 8 } },
@@ -538,6 +541,14 @@ export class UIScene extends Phaser.Scene {
   private toggleSkillPanel() {
     if (this.skillPanel) this.closeSkillPanel();
     else this.openSkillPanel();
+  }
+
+  private handleAutoLockKey(event: KeyboardEvent) {
+    if (
+      event.repeat || (event.key !== 'Control' && event.code !== 'ControlLeft' && event.code !== 'ControlRight') ||
+      this.isUiTextInputFocused()
+    ) return;
+    this.toggleAutoLock();
   }
 
   private openSkillPanel() {
@@ -1717,6 +1728,7 @@ export class UIScene extends Phaser.Scene {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.off('keydown-B', this.handleInventoryKey, this);
     this.input.keyboard?.off('keydown-P', this.handleShopKey, this);
+    this.input.keyboard?.off('keydown', this.handleAutoLockKey, this);
     this.input.keyboard?.off('keydown-H', this.handleInstructionsKey, this);
     this.unbindGameEvents();
     this.clearLevelUpFeedback();

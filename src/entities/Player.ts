@@ -9,7 +9,7 @@ import { INITIAL_INVENTORY, ITEMS, ITEM_IDS, type EquipmentSlot, type ItemId } f
 import { Inventory, type InventorySnapshot } from '../systems/Inventory';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import { ClassCombat, type CombatOwner } from '../systems/combat/ClassCombat';
-import type { AimInfo, CombatTarget } from '../systems/combat/types';
+import { getCombatTargetBounds, type AimInfo, type CombatTarget } from '../systems/combat/types';
 import { createGameText } from '../ui/createGameText';
 
 const HURT_STUN_DURATION = 250; // 受擊硬直時間 (毫秒)
@@ -24,6 +24,10 @@ const MAX_EXP_GROWTH_PER_LEVEL = 50;
 const MAX_HP_GROWTH_PER_LEVEL = 15;
 const MAX_MP_GROWTH_PER_LEVEL = 10;
 const ATTACK_GROWTH_PER_LEVEL = 3;
+const PLAYER_GROUND_ACCELERATION = 2600;
+const PLAYER_AIR_ACCELERATION = 1700;
+const PLAYER_GROUND_DRAG = 2400;
+const PLAYER_AIR_DRAG = 180;
 
 /** 技能按鍵設定：想改按鍵只要改這裡。 */
 export const SKILL_KEYS = {
@@ -44,7 +48,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private keyS!: Phaser.Input.Keyboard.Key;
   private keySpace!: Phaser.Input.Keyboard.Key;
   private keyZ!: Phaser.Input.Keyboard.Key;
-  private keyCtrl!: Phaser.Input.Keyboard.Key;
   private keyShift!: Phaser.Input.Keyboard.Key;
   private keySkillOne!: Phaser.Input.Keyboard.Key;
   private keySkillTwo!: Phaser.Input.Keyboard.Key;
@@ -54,6 +57,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private keyTwo!: Phaser.Input.Keyboard.Key;
   private keyThree!: Phaser.Input.Keyboard.Key;
   private keyFour!: Phaser.Input.Keyboard.Key;
+  private keyFive!: Phaser.Input.Keyboard.Key;
   private getCombatTargets: () => CombatTarget[] = () => [];
   private isAutoLockEnabled: () => boolean = () => false;
 
@@ -70,6 +74,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private aimOverride?: { x: number; y: number };
   private healthPotionCooldownRemaining = 0;
   private manaPotionCooldownRemaining = 0;
+  private expMultiplier = 1;
+  private expBoostRemaining = 0;
   private readonly itemCooldowns: Partial<Record<ItemId, number>> = {};
   private readonly equipment: EquipmentSnapshot = {};
   private facingRight = true;
@@ -108,6 +114,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setSize(CONSTANTS.PLAYER_WIDTH, CONSTANTS.PLAYER_HEIGHT);
+    body.setMaxVelocity(classDef.moveSpeed, 10000);
 
     this.hpBar = scene.add.graphics();
 
@@ -121,7 +128,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.keyS = kb.addKey(codes.S);
       this.keySpace = kb.addKey(codes.SPACE);
       this.keyZ = kb.addKey(codes.Z);
-      this.keyCtrl = kb.addKey(codes.CTRL);
       this.keyShift = kb.addKey(codes.SHIFT);
       this.keySkillOne = kb.addKey(codes[SKILL_KEYS.skillOne]);
       this.keySkillTwo = kb.addKey(codes[SKILL_KEYS.skillTwo]);
@@ -131,6 +137,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.keyTwo = kb.addKey(codes.TWO);
       this.keyThree = kb.addKey(codes.THREE);
       this.keyFour = kb.addKey(codes.FOUR);
+      this.keyFive = kb.addKey(codes.FIVE);
     }
   }
 
@@ -210,6 +217,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const option = this.getAvailableAdvancements().find((candidate) => candidate.id === classId);
     if (!option || this.level < ADVANCEMENT_LEVEL) return false;
     this.classDef = PLAYABLE_CLASSES[classId];
+    (this.body as Phaser.Physics.Arcade.Body).setMaxVelocity(this.classDef.moveSpeed, 10000);
     this.setTexture(Player.ensureTexture(this.scene, this.classDef));
     this.applyLevelStats();
     this.hp = Math.min(this.hp, this.maxHp);
@@ -279,21 +287,33 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.updateCooldowns(delta);
     this.regenerateMp(delta);
     this.status.update(delta);
+    this.updateExpBoost(delta);
     this.combat?.update(delta);
 
     const body = this.body as Phaser.Physics.Arcade.Body;
-    const isGround = body.blocked.down;
+    const isGround = body.blocked.down || body.touching.down;
 
     if (this.status.isStunned()) {
       this.combat?.interrupt();
       this.hurtTimer = Math.max(0, this.hurtTimer - delta);
       this.dashTimer = 0;
-      if (isGround) this.setVelocityX(0);
-      const lockedKeys = [
-        this.keySpace, this.cursors.up, this.keyW, this.keyShift, this.keySkillOne, this.keySkillTwo,
-        this.keySkillThree, this.keyUltimate, this.keyOne, this.keyTwo, this.keyThree, this.keyFour
-      ];
-      lockedKeys.forEach((key) => Phaser.Input.Keyboard.JustDown(key));
+      body.setAccelerationX(0);
+      if (isGround) {
+        this.setVelocityX(0);
+      }
+      Phaser.Input.Keyboard.JustDown(this.keySpace);
+      Phaser.Input.Keyboard.JustDown(this.cursors.up);
+      Phaser.Input.Keyboard.JustDown(this.keyW);
+      Phaser.Input.Keyboard.JustDown(this.keyShift);
+      Phaser.Input.Keyboard.JustDown(this.keySkillOne);
+      Phaser.Input.Keyboard.JustDown(this.keySkillTwo);
+      Phaser.Input.Keyboard.JustDown(this.keySkillThree);
+      Phaser.Input.Keyboard.JustDown(this.keyUltimate);
+      Phaser.Input.Keyboard.JustDown(this.keyOne);
+      Phaser.Input.Keyboard.JustDown(this.keyTwo);
+      Phaser.Input.Keyboard.JustDown(this.keyThree);
+      Phaser.Input.Keyboard.JustDown(this.keyFour);
+      Phaser.Input.Keyboard.JustDown(this.keyFive);
       this.updateHpBar();
       return;
     }
@@ -306,23 +326,22 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
     const moveLeft = this.cursors.left.isDown || this.keyA.isDown;
     const moveRight = this.cursors.right.isDown || this.keyD.isDown;
-    const speed = this.classDef.moveSpeed;
-
     if (isHurt || this.isRolling || isDashing) {
-      // 受擊硬直、翻滾與技能衝刺期間：不覆蓋既有水平速度，也不改變面向
+      // 保留受擊、翻滾與衝刺速度，不讓一般阻尼干擾動作。
+      body.setAccelerationX(0).setDragX(0);
     } else if (isCasting) {
       // 讀條期間無法移動
+      body.setAccelerationX(0).setDragX(PLAYER_GROUND_DRAG);
       this.setVelocityX(0);
-    } else if (moveLeft) {
-      this.setVelocityX(-speed);
-      this.facingRight = false;
-      this.setFlipX(true);
-    } else if (moveRight) {
-      this.setVelocityX(speed);
-      this.facingRight = true;
-      this.setFlipX(false);
     } else {
-      this.setVelocityX(0);
+      const direction = Number(moveRight) - Number(moveLeft);
+      body.setMaxVelocity(this.classDef.moveSpeed, 10000);
+      body.setDragX(isGround ? PLAYER_GROUND_DRAG : PLAYER_AIR_DRAG);
+      body.setAccelerationX(direction * (isGround ? PLAYER_GROUND_ACCELERATION : PLAYER_AIR_ACCELERATION));
+      if (direction !== 0) {
+        this.facingRight = direction > 0;
+        this.setFlipX(!this.facingRight);
+      }
     }
 
     if (isGround) this.canDoubleJump = true;
@@ -342,11 +361,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const manaPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyTwo);
     const instantHealthPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyThree);
     const berserkPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyFour);
+    const experiencePotionPressed = Phaser.Input.Keyboard.JustDown(this.keyFive);
 
     if (healthPotionPressed) this.useItem('health-potion');
     if (manaPotionPressed) this.useItem('instant-health-potion');
     if (instantHealthPotionPressed) this.useItem('mana-potion');
     if (berserkPotionPressed) this.useItem('berserk-potion');
+    if (experiencePotionPressed) this.useItem('experience-potion');
 
     if (rollPressed && !isHurt && !isCasting && !this.isRolling && this.rollCooldownRemaining <= 0) {
       this.performRoll();
@@ -380,8 +401,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       }
     }
 
-    // 普攻：Z / Ctrl 可按住連打（朝滑鼠方向）
-    const attackHeld = this.keyZ.isDown || this.keyCtrl.isDown;
+    // 普攻：Z 可按住連打；Ctrl 僅用於切換自動鎖敵。
+    const attackHeld = this.keyZ.isDown;
     if (attackHeld && !isHurt && !this.isRolling) this.useSkill('basic');
 
     this.updateHpBar();
@@ -461,14 +482,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const camera = this.scene?.cameras?.main;
     if (!camera || !Number.isFinite(this.x) || !Number.isFinite(this.y)) return undefined;
 
-    const zoom = camera.zoom;
-    if (!Number.isFinite(zoom) || zoom <= 0) return undefined;
-    const halfViewWidth = camera.width / zoom / 2;
-    const halfViewHeight = camera.height / zoom / 2;
-    if (
-      !Number.isFinite(halfViewWidth) || halfViewWidth <= 0 ||
-      !Number.isFinite(halfViewHeight) || halfViewHeight <= 0
-    ) return undefined;
+    const view = camera.worldView;
+    if (!Number.isFinite(view.x) || !Number.isFinite(view.y) || view.width <= 0 || view.height <= 0) return undefined;
 
     let nearest: CombatTarget | undefined;
     let nearestDistanceSquared = Infinity;
@@ -479,10 +494,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
         !Number.isFinite(target.x) || !Number.isFinite(target.y)
       ) return;
 
-      const dx = target.x - this.x;
-      const dy = target.y - this.y;
-      if (Math.abs(dx) > halfViewWidth || Math.abs(dy) > halfViewHeight) return;
+      const bounds = getCombatTargetBounds(target);
+      if (bounds.right < view.x || bounds.left > view.right || bounds.bottom < view.y || bounds.top > view.bottom) return;
 
+      const dx = bounds.centerX - this.x;
+      const dy = bounds.centerY - this.y;
       const distanceSquared = dx * dx + dy * dy;
       if (distanceSquared < nearestDistanceSquared) {
         nearest = target;
@@ -627,8 +643,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   public getStatusSummary(): string {
     const shield = this.status.getShield();
-    const summary = this.status.getSummary();
-    return shield > 0 ? `${summary}（護盾 ${Math.ceil(shield)}）` : summary;
+    const statusSummary = this.status.getSummary();
+    const parts = statusSummary === '無' ? [] : [statusSummary];
+    if (shield > 0) parts.push(`護盾 ${Math.ceil(shield)}`);
+    if (this.expBoostRemaining > 0) parts.push(`雙倍 EXP ${(this.expBoostRemaining / 1000).toFixed(0)}s`);
+    return parts.join(' ') || '無';
   }
 
   public getIsCasting(): boolean {
@@ -680,9 +699,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private updateCooldowns(delta: number) {
     this.healthPotionCooldownRemaining = Math.max(0, this.healthPotionCooldownRemaining - delta);
     this.manaPotionCooldownRemaining = Math.max(0, this.manaPotionCooldownRemaining - delta);
-    ITEM_IDS.forEach((itemId) => {
+    for (const itemId of ITEM_IDS) {
       this.itemCooldowns[itemId] = Math.max(0, (this.itemCooldowns[itemId] ?? 0) - delta);
-    });
+    }
     this.rollCooldownRemaining = Math.max(0, this.rollCooldownRemaining - delta);
   }
 
@@ -722,6 +741,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     if (effect.mp) this.restoreMp(effect.mp);
     if (effect.regen) this.status.apply({ type: 'regen', ...effect.regen });
     effect.statuses?.forEach((status) => this.status.apply(status));
+    if (effect.kind === 'experience' && effect.expMultiplier && effect.expDuration) {
+      this.expMultiplier = effect.expMultiplier;
+      this.expBoostRemaining = effect.expDuration;
+      this.emit('item-message', `${item.name}生效：30 秒內獲得雙倍 EXP`);
+    }
     this.itemCooldowns[itemId] = effect.cooldown;
     if (isHealth) this.healthPotionCooldownRemaining = effect.cooldown;
     if (isMana) this.manaPotionCooldownRemaining = effect.cooldown;
@@ -742,6 +766,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     if (this.mp !== previousMp) {
       this.emit('mp-changed', this.mp, this.maxMp);
     }
+  }
+
+  private updateExpBoost(delta: number) {
+    if (this.expBoostRemaining <= 0) return;
+    this.expBoostRemaining = Math.max(0, this.expBoostRemaining - delta);
+    if (this.expBoostRemaining === 0) this.expMultiplier = 1;
   }
 
   private triggerDropThrough() {
@@ -874,6 +904,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.rollCooldownRemaining = 0;
     this.healthPotionCooldownRemaining = 0;
     this.manaPotionCooldownRemaining = 0;
+    this.expMultiplier = 1;
+    this.expBoostRemaining = 0;
     this.mpRegenTimer = 0;
     this.hp = this.maxHp;
     this.mp = this.maxMp;
@@ -942,7 +974,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   public gainExp(amount: number) {
-    const gainedExp = Math.floor(amount);
+    const gainedExp = Math.floor(amount * this.expMultiplier);
     if (!Number.isFinite(gainedExp) || gainedExp <= 0) return;
 
     this.exp += gainedExp;

@@ -286,7 +286,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 30,
       cooldown: 10000,
       castTime: 0,
-      damage: 1.8,
+      damage: 2.5,
       actions: [{
         kind: 'area', radius: 110, maxDistance: 320, knockback: 0.3, color: 0xf7dc6f,
         onHit: [{ type: 'stun', duration: 1600, potency: 1 }]

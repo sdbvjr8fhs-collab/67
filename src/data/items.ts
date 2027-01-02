@@ -1,4 +1,4 @@
-export type ItemId = 'health-potion' | 'instant-health-potion' | 'mana-potion' | 'berserk-potion'
+export type ItemId = 'health-potion' | 'instant-health-potion' | 'mana-potion' | 'berserk-potion' | 'experience-potion'
   | 'enhance-stone' | 'monster-tooth' | 'gold' | 'beginner-sword' | 'iron-sword'
   | 'apprentice-staff' | 'arcane-staff' | 'hunter-pistol' | 'precision-rifle'
   | 'leather-knuckles' | 'iron-gauntlets' | 'shadow-dagger' | 'venom-blade'
@@ -11,11 +11,13 @@ export type ItemCategory = 'consumable' | 'material' | 'loot' | 'currency' | 'eq
 export type EquipmentSlot = 'weapon' | 'armor' | 'offhand' | 'accessory';
 
 export interface ConsumableEffect {
-  kind: 'health' | 'mana' | 'buff';
+  kind: 'health' | 'mana' | 'buff' | 'experience';
   hp?: number;
   mp?: number;
   regen?: { duration: number; potency: number; tickInterval: number };
   statuses?: Array<{ type: 'attack-up'; duration: number; potency: number }>;
+  expMultiplier?: number;
+  expDuration?: number;
   cooldown: number;
 }
 
@@ -41,7 +43,7 @@ export interface ItemDefinition {
 }
 
 export const ITEM_IDS: ItemId[] = [
-  'health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion',
+  'health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion', 'experience-potion',
   'enhance-stone', 'monster-tooth', 'beginner-sword', 'iron-sword',
   'apprentice-staff', 'arcane-staff', 'hunter-pistol', 'precision-rifle',
   'leather-knuckles', 'iron-gauntlets', 'shadow-dagger', 'venom-blade',
@@ -69,6 +71,11 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
     id: 'berserk-potion', name: '狂暴藥水', description: '10 秒內攻擊力提升 30%。',
     color: 0xe74c3c, shape: 'potion', rarity: 'uncommon', category: 'consumable', sellPrice: 20, hotkey: '4',
     consumable: { kind: 'buff', statuses: [{ type: 'attack-up', duration: 10000, potency: 0.3 }], cooldown: 12000 }
+  },
+  'experience-potion': {
+    id: 'experience-potion', name: '經驗值藥水', description: '30 秒內獲得雙倍 EXP，冷卻時間 45 秒。',
+    color: 0x00d9ff, shape: 'potion', rarity: 'rare', category: 'consumable', sellPrice: 35, hotkey: '5',
+    consumable: { kind: 'experience', expMultiplier: 2, expDuration: 30000, cooldown: 45000 }
   },
   'enhance-stone': {
     id: 'enhance-stone', name: '強化石', description: '可出售換取金幣，亦可留待未來強化裝備。',

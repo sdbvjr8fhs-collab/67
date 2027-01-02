@@ -16,6 +16,7 @@ export const DROP_TABLES: Record<DropTableId, DropRule[]> = {
     { itemId: 'instant-health-potion', chance: 0.18, min: 1, max: 1 },
     { itemId: 'mana-potion', chance: 0.15, min: 1, max: 1 },
     { itemId: 'berserk-potion', chance: 0.08, min: 1, max: 1 },
+    { itemId: 'experience-potion', chance: 0.15, min: 1, max: 1 },
     { itemId: 'monster-tooth', chance: 0.3, min: 1, max: 2 },
     { itemId: 'enhance-stone', chance: 0.06, min: 1, max: 1 }
   ],

@@ -82,10 +82,11 @@ export class ProjectileSystem {
   }
 
   public update(delta: number) {
-    if (!this.group?.children?.entries) return;
+    if (!this.group?.children?.entries?.length) return;
+    const children = this.group.getChildren();
     const targets = this.getTargets();
-    for (const child of [...this.group.getChildren()]) {
-      const sprite = child as Phaser.Physics.Arcade.Sprite;
+    for (let index = children.length - 1; index >= 0; index--) {
+      const sprite = children[index] as Phaser.Physics.Arcade.Sprite;
       const state = this.states.get(sprite);
       if (!state || !sprite.active) continue;
 

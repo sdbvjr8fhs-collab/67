@@ -62,17 +62,18 @@ export class LootSystem {
 
     const now = this.scene.time.now;
     const playerAlive = !this.player.getIsDead();
-    [...group.getChildren()].forEach((obj) => {
-      const drop = obj as Phaser.Physics.Arcade.Sprite;
-      if (!drop.active) return;
+    const drops = group.getChildren();
+    for (let index = drops.length - 1; index >= 0; index--) {
+      const drop = drops[index] as Phaser.Physics.Arcade.Sprite;
+      if (!drop.active) continue;
 
       const age = now - (drop.getData('spawnedAt') as number);
       if (age >= LIFETIME) {
         drop.destroy();
-        return;
+        continue;
       }
       drop.setAlpha(age >= BLINK_START && Math.floor(now / 120) % 2 === 0 ? 0.35 : 1);
-      if (!playerAlive || age < PICKUP_DELAY) return;
+      if (!playerAlive || age < PICKUP_DELAY) continue;
 
       const body = drop.body as Phaser.Physics.Arcade.Body;
       const distance = Phaser.Math.Distance.Between(drop.x, drop.y, this.player.x, this.player.y);
@@ -84,7 +85,7 @@ export class LootSystem {
         drop.setData('magnet', false);
         body.setAllowGravity(true);
       }
-    });
+    }
   }
 
   public destroy() {
