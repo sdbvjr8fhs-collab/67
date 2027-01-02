@@ -883,8 +883,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       targets: this.levelUpText,
       y: this.levelUpText.y - 42,
       alpha: 0,
-      scaleX: 1.24,
-      scaleY: 1.24,
       duration: 800,
       ease: 'Cubic.Out',
       onComplete: () => {

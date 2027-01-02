@@ -10,7 +10,11 @@ const config: Phaser.Types.Core.GameConfig = {
   height: CONSTANTS.GAME_HEIGHT,
   parent: 'game-container',
   backgroundColor: '#111111',
-  pixelArt: true,
+  render: {
+    antialias: true,
+    pixelArt: false,
+    roundPixels: true
+  },
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH

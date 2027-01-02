@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 
 /** Shared Canvas text defaults: Traditional Chinese-capable font fallback and safe glyph padding. */
 export const GAME_TEXT_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
-  fontFamily: '"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif',
+  fontFamily: '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif',
+  resolution: Math.min(window.devicePixelRatio || 1, 2),
   padding: { x: 4, y: 6 }
 };
 
@@ -19,13 +20,12 @@ export function createGameText(
     ? { x: customPadding, y: customPadding }
     : customPadding ?? {};
 
-  return scene.add.text(x, y, text, {
+  return scene.add.text(Math.round(x), Math.round(y), text, {
     ...GAME_TEXT_STYLE,
     ...style,
     padding: {
-      x: GAME_TEXT_STYLE.padding?.x ?? 4,
-      y: GAME_TEXT_STYLE.padding?.y ?? 6,
-      ...padding
+      x: Math.max(GAME_TEXT_STYLE.padding?.x ?? 4, padding.x ?? 0),
+      y: Math.max(GAME_TEXT_STYLE.padding?.y ?? 6, padding.y ?? 0)
     }
   });
 }
