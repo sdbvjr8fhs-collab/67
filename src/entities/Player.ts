@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import {
-  CLASSES, DEFAULT_CLASS_ID, getAdvancementOptions, getSkill, isClassId,
-  type ClassDefinition, type ClassId, type SkillSlot
+  ADVANCEMENT_LEVEL, DEFAULT_CLASS_ID, getAdvancementOptions, getSkill, isPlayableClassId, PLAYABLE_CLASSES,
+  type AdvancedClassId, type ClassDefinition, type SkillSlot
 } from '../data/classes';
 import { INITIAL_INVENTORY, ITEMS, type ItemId } from '../data/items';
 import { Inventory, type InventorySnapshot } from '../systems/Inventory';
@@ -79,7 +79,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   });
   private readonly inventory = new Inventory(INITIAL_INVENTORY);
 
-  constructor(scene: Phaser.Scene, x: number, y: number, classDef: ClassDefinition = CLASSES[DEFAULT_CLASS_ID]) {
+  constructor(scene: Phaser.Scene, x: number, y: number, classDef: ClassDefinition = PLAYABLE_CLASSES[DEFAULT_CLASS_ID]) {
     super(scene, x, y, Player.ensureTexture(scene, classDef));
     this.classDef = classDef;
     this.hp = classDef.maxHp;
@@ -170,15 +170,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     return this.classDef;
   }
 
-  /** 後期轉職預留：目前等級可轉職的職業清單（目前為空）。 */
+  /** 目前等級可選的進階職業；已轉職後不會再次出現選項。 */
   public getAvailableAdvancements(): ClassDefinition[] {
     return getAdvancementOptions(this.classDef.id, this.level);
   }
 
-  /** 後期轉職預留：切換職業（會重算屬性、重設戰鬥控制器）。未知 id 會被忽略。 */
-  public changeClass(classId: ClassId): boolean {
-    if (!isClassId(classId) || classId === this.classDef.id) return false;
-    this.classDef = CLASSES[classId];
+  /** 轉職時保留等級、經驗、道具與現有 HP/MP（超出新上限時才截斷）。 */
+  public changeClass(classId: AdvancedClassId): boolean {
+    if (!isPlayableClassId(classId)) return false;
+    const option = this.getAvailableAdvancements().find((candidate) => candidate.id === classId);
+    if (!option || this.level < ADVANCEMENT_LEVEL) return false;
+    this.classDef = PLAYABLE_CLASSES[classId];
     this.setTexture(Player.ensureTexture(this.scene, this.classDef));
     this.applyLevelStats();
     this.hp = Math.min(this.hp, this.maxHp);
@@ -515,7 +517,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     // 受到攻擊（即使被護盾吸收）都會打斷讀條
     this.combat?.interrupt();
 
-    const reduced = rawAmount * this.status.getDamageTakenMultiplier();
+    const reduced = rawAmount * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1);
     const amount = Math.round(this.status.absorb(reduced));
     if (this.status.getShield() <= 0) this.updateTint();
     if (amount <= 0) {

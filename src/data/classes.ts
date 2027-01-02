@@ -7,9 +7,39 @@ import type { StatusEffectDef } from '../systems/StatusEffects';
  * 基礎攻擊見 CONSTANTS.ATTACK_DAMAGE（25），每級成長見 Player.ts。
  */
 
+/** 六大前期職業 ID。 */
 export type ClassId = 'nightblade' | 'mage' | 'gunner' | 'cleric' | 'fighter' | 'swordsman';
+export type AdvancedClassId =
+  | 'warlock' | 'assassin' | 'thief' | 'ninja'
+  | 'battlemage' | 'elementalist' | 'scholar' | 'summoner'
+  | 'mechanic' | 'artillerist' | 'sniper' | 'ammunition-expert'
+  | 'knight' | 'priest' | 'exorcist' | 'guardian-angel'
+  | 'martial-artist' | 'chi-master' | 'judo' | 'rogue'
+  | 'swordmaster' | 'ghost-swordsman' | 'berserker' | 'magic-swordsman';
+export type PlayableClassId = ClassId | AdvancedClassId;
 export type ClassTier = 'basic' | 'advanced';
 export type SkillSlot = 'basic' | 'skillOne' | 'skillTwo' | 'ultimate';
+
+/** 可調整的職業進化倍率；1 代表不變，0.9 冷卻／承傷代表減少 10%。 */
+export interface AdvancementBonuses {
+  attackPower?: number;
+  attackSpeed?: number;
+  range?: number;
+  defense?: number;
+  skillCooldown?: number;
+  moveSpeed?: number;
+}
+
+export interface AdvancedClassProfile {
+  id: AdvancedClassId;
+  name: string;
+  advancesFrom: ClassId;
+  tagline: string;
+  bonuses: AdvancementBonuses;
+}
+
+/** 轉職所需等級，集中於此方便日後調整。 */
+export const ADVANCEMENT_LEVEL = 10;
 
 /** 近戰弧形判定（以角色為圓心，朝滑鼠方向）。arcDeg = 360 即為全周範圍。 */
 export interface ArcAction {
@@ -85,7 +115,7 @@ export interface AttackDef {
 }
 
 export interface ClassDefinition {
-  id: ClassId;
+  id: PlayableClassId;
   name: string;
   /** 選角畫面顯示的簡短特色 */
   tagline: string;
@@ -102,12 +132,14 @@ export interface ClassDefinition {
 
   // ── 後期轉職預留欄位 ──
   tier: ClassTier;
-  /** 後期職業：從哪個前期職業轉職而來 */
-  advancesFrom?: ClassId;
-  /** 此職業可轉職的後期職業（目前為空） */
-  advancements: ClassId[];
+  /** 此前期職業可轉職的後期職業；進階職業自身為空陣列。 */
+  advancements: AdvancedClassId[];
   /** 可轉職所需等級 */
   advancementLevel?: number;
+  /** 進階職業套用的屬性倍率。 */
+  advancementBonuses?: AdvancementBonuses;
+  /** 進階職業所屬的前期職業。 */
+  advancesFrom?: ClassId;
 }
 
 export const DEFAULT_CLASS_ID: ClassId = 'swordsman';
@@ -128,7 +160,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     moveSpeed: 290,
     attackPower: 1,
     tier: 'basic',
-    advancements: [],
+    advancements: ['warlock', 'assassin', 'thief', 'ninja'],
     basicAttack: {
       name: '毒刃',
       mpCost: 0,
@@ -195,7 +227,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     moveSpeed: 250,
     attackPower: 1,
     tier: 'basic',
-    advancements: [],
+    advancements: ['battlemage', 'elementalist', 'scholar', 'summoner'],
     basicAttack: {
       name: '奧術彈',
       mpCost: 0,
@@ -250,7 +282,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     moveSpeed: 270,
     attackPower: 1,
     tier: 'basic',
-    advancements: [],
+    advancements: ['mechanic', 'artillerist', 'sniper', 'ammunition-expert'],
     basicAttack: {
       name: '精準射擊',
       mpCost: 0,
@@ -308,7 +340,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     moveSpeed: 240,
     attackPower: 0.8,
     tier: 'basic',
-    advancements: [],
+    advancements: ['knight', 'priest', 'exorcist', 'guardian-angel'],
     basicAttack: {
       name: '聖光彈',
       mpCost: 0,
@@ -372,7 +404,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     moveSpeed: 300,
     attackPower: 1,
     tier: 'basic',
-    advancements: [],
+    advancements: ['martial-artist', 'chi-master', 'judo', 'rogue'],
     basicAttack: {
       name: '連環拳',
       mpCost: 0,
@@ -423,7 +455,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     moveSpeed: 265,
     attackPower: 1.1,
     tier: 'basic',
-    advancements: [],
+    advancements: ['swordmaster', 'ghost-swordsman', 'berserker', 'magic-swordsman'],
     basicAttack: {
       name: '揮砍',
       mpCost: 0,
@@ -470,19 +502,101 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
 
 export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
 
+/** 24 個後期職業的定位與數值倍率；技能組承襲其母系，方便之後逐職客製化。 */
+export const ADVANCED_CLASSES: Record<AdvancedClassId, AdvancedClassProfile> = {
+  warlock: { id: 'warlock', name: '術士', advancesFrom: 'nightblade', tagline: '強化暗影與持續傷害，擅長削弱敵人。', bonuses: { attackPower: 1.12, skillCooldown: 0.94, range: 1.08 } },
+  assassin: { id: 'assassin', name: '刺客', advancesFrom: 'nightblade', tagline: '迅捷爆發的近身獵手，擅長暴擊與突襲。', bonuses: { attackPower: 1.1, attackSpeed: 1.2, moveSpeed: 1.08 } },
+  thief: { id: 'thief', name: '盜賊', advancesFrom: 'nightblade', tagline: '靈活多變，兼具機動性與持續輸出。', bonuses: { attackSpeed: 1.12, moveSpeed: 1.12, defense: 0.94 } },
+  ninja: { id: 'ninja', name: '忍者', advancesFrom: 'nightblade', tagline: '擅長遠距離暗器與高速連續攻擊。', bonuses: { attackPower: 1.06, attackSpeed: 1.1, range: 1.18 } },
+
+  battlemage: { id: 'battlemage', name: '戰鬥法師', advancesFrom: 'mage', tagline: '縮短施法冷卻，以魔法支援近身作戰。', bonuses: { attackPower: 1.08, skillCooldown: 0.88, defense: 0.94 } },
+  elementalist: { id: 'elementalist', name: '元素法師', advancesFrom: 'mage', tagline: '專精元素爆發，擁有更廣的法術覆蓋。', bonuses: { attackPower: 1.16, range: 1.16, skillCooldown: 1.08 } },
+  scholar: { id: 'scholar', name: '魔道學者', advancesFrom: 'mage', tagline: '精研魔道技巧，技能施放更加頻繁。', bonuses: { attackPower: 1.08, skillCooldown: 0.82, range: 1.06 } },
+  summoner: { id: 'summoner', name: '召喚師', advancesFrom: 'mage', tagline: '延伸法術射程，穩定地支援遠距戰場。', bonuses: { attackPower: 1.05, range: 1.22, defense: 0.95 } },
+
+  mechanic: { id: 'mechanic', name: '機械師', advancesFrom: 'gunner', tagline: '強化連射節奏，以機械火力持續壓制。', bonuses: { attackPower: 1.08, attackSpeed: 1.15, skillCooldown: 0.94 } },
+  artillerist: { id: 'artillerist', name: '槍炮師', advancesFrom: 'gunner', tagline: '重火力遠程專家，攻擊範圍與威力兼備。', bonuses: { attackPower: 1.18, range: 1.18, attackSpeed: 0.9 } },
+  sniper: { id: 'sniper', name: '神槍手', advancesFrom: 'gunner', tagline: '追求精準與暴擊，專攻遠距高傷害。', bonuses: { attackPower: 1.2, range: 1.2, moveSpeed: 0.96 } },
+  'ammunition-expert': { id: 'ammunition-expert', name: '彈藥家', advancesFrom: 'gunner', tagline: '熟練彈藥技巧，兼具攻速與技能爆發。', bonuses: { attackPower: 1.1, attackSpeed: 1.1, skillCooldown: 0.92 } },
+
+  knight: { id: 'knight', name: '騎士', advancesFrom: 'cleric', tagline: '堅實的前線守護者，大幅提升防禦能力。', bonuses: { attackPower: 1.08, defense: 0.78, moveSpeed: 1.04 } },
+  priest: { id: 'priest', name: '牧師', advancesFrom: 'cleric', tagline: '專精治癒與支援，技能冷卻更加迅速。', bonuses: { attackPower: 1.04, defense: 0.9, skillCooldown: 0.86 } },
+  exorcist: { id: 'exorcist', name: '驅魔師', advancesFrom: 'cleric', tagline: '以聖力強化攻勢，擁有更遠的打擊距離。', bonuses: { attackPower: 1.16, range: 1.15, defense: 0.92 } },
+  'guardian-angel': { id: 'guardian-angel', name: '守護天使', advancesFrom: 'cleric', tagline: '極致防護與穩定恢復，適合承受大量傷害。', bonuses: { attackPower: 1.02, defense: 0.7, moveSpeed: 1.03 } },
+
+  'martial-artist': { id: 'martial-artist', name: '拳法家', advancesFrom: 'fighter', tagline: '以迅猛拳法連擊敵人，攻速與威力俱佳。', bonuses: { attackPower: 1.12, attackSpeed: 1.15, moveSpeed: 1.06 } },
+  'chi-master': { id: 'chi-master', name: '氣功師', advancesFrom: 'fighter', tagline: '將格鬥氣勁延伸至遠方，提升攻擊距離。', bonuses: { attackPower: 1.1, range: 1.22, skillCooldown: 0.96 } },
+  judo: { id: 'judo', name: '柔道', advancesFrom: 'fighter', tagline: '擅長穩健近身制敵，防禦與控制兼備。', bonuses: { attackPower: 1.08, defense: 0.82, attackSpeed: 1.05 } },
+  rogue: { id: 'rogue', name: '流氓', advancesFrom: 'fighter', tagline: '不按常理出招，以高機動性搶攻制勝。', bonuses: { attackPower: 1.1, attackSpeed: 1.18, defense: 0.92 } },
+
+  swordmaster: { id: 'swordmaster', name: '劍客', advancesFrom: 'swordsman', tagline: '精進劍術，攻擊力與斬擊範圍全面提升。', bonuses: { attackPower: 1.14, range: 1.1, attackSpeed: 1.06 } },
+  'ghost-swordsman': { id: 'ghost-swordsman', name: '鬼劍士', advancesFrom: 'swordsman', tagline: '以詭譎劍勢牽制對手，技能冷卻更短。', bonuses: { attackPower: 1.08, skillCooldown: 0.88, range: 1.08 } },
+  berserker: { id: 'berserker', name: '狂劍士', advancesFrom: 'swordsman', tagline: '以猛烈攻勢換取高爆發傷害。', bonuses: { attackPower: 1.24, attackSpeed: 1.08, defense: 1.08 } },
+  'magic-swordsman': { id: 'magic-swordsman', name: '魔劍士', advancesFrom: 'swordsman', tagline: '融合魔力與劍技，攻擊距離和技能效率兼備。', bonuses: { attackPower: 1.12, range: 1.12, skillCooldown: 0.94 } }
+};
+
+/** 可遊玩的完整職業資料：進階職業沿用母系技能並套用設定倍率。 */
+export const PLAYABLE_CLASSES = { ...CLASSES } as Record<PlayableClassId, ClassDefinition>;
+
+function scaleAttack(attack: AttackDef, cooldownMultiplier: number, rangeMultiplier: number): AttackDef {
+  return {
+    ...attack,
+    cooldown: Math.max(1, Math.round(attack.cooldown * cooldownMultiplier)),
+    actions: attack.actions.map((action) => ({
+      ...action,
+      ...('range' in action && action.range !== undefined ? { range: Math.round(action.range * rangeMultiplier) } : {}),
+      ...('maxDistance' in action ? { maxDistance: Math.round(action.maxDistance * rangeMultiplier) } : {})
+    }))
+  };
+}
+
+for (const profile of Object.values(ADVANCED_CLASSES)) {
+  const parent = CLASSES[profile.advancesFrom];
+  const bonuses = profile.bonuses;
+  const attackSpeed = bonuses.attackSpeed ?? 1;
+  const skillCooldown = bonuses.skillCooldown ?? 1;
+  const range = bonuses.range ?? 1;
+  PLAYABLE_CLASSES[profile.id] = {
+    ...parent,
+    id: profile.id,
+    name: profile.name,
+    tagline: profile.tagline,
+    maxHp: parent.maxHp,
+    moveSpeed: Math.round(parent.moveSpeed * (bonuses.moveSpeed ?? 1)),
+    attackPower: parent.attackPower * (bonuses.attackPower ?? 1),
+    basicAttack: scaleAttack(parent.basicAttack, skillCooldown / attackSpeed, range),
+    skillOne: scaleAttack(parent.skillOne, skillCooldown, range),
+    skillTwo: scaleAttack(parent.skillTwo, skillCooldown, range),
+    ultimate: scaleAttack(parent.ultimate, skillCooldown, range),
+    tier: 'advanced',
+    advancements: [],
+    advancementLevel: ADVANCEMENT_LEVEL,
+    advancementBonuses: bonuses,
+    advancesFrom: profile.advancesFrom
+  };
+}
+
 export function isClassId(value: unknown): value is ClassId {
   return typeof value === 'string' && value in CLASSES;
+}
+
+export function isPlayableClassId(value: unknown): value is PlayableClassId {
+  return typeof value === 'string' && value in PLAYABLE_CLASSES;
+}
+
+export function getClassDefinition(classId: PlayableClassId): ClassDefinition {
+  return PLAYABLE_CLASSES[classId];
 }
 
 export function getSkill(def: ClassDefinition, slot: SkillSlot): AttackDef {
   return slot === 'basic' ? def.basicAttack : def[slot];
 }
 
-/** 後期轉職入口：回傳目前等級可轉職的職業（目前沒有後期職業，恆為空陣列）。 */
-export function getAdvancementOptions(classId: ClassId, level: number): ClassDefinition[] {
-  const def = CLASSES[classId];
-  if (!def) return [];
+/** 回傳母系目前可選的進階職業；已轉職角色不會再次取得轉職選項。 */
+export function getAdvancementOptions(classId: PlayableClassId, level: number): ClassDefinition[] {
+  const def = PLAYABLE_CLASSES[classId];
+  if (!def || def.tier !== 'basic' || level < ADVANCEMENT_LEVEL) return [];
   return def.advancements
-    .map((id) => CLASSES[id])
+    .map((id) => PLAYABLE_CLASSES[id])
     .filter((option): option is ClassDefinition => Boolean(option) && level >= (option.advancementLevel ?? 0));
 }

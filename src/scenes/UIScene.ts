@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
+import { ADVANCEMENT_LEVEL, type AdvancedClassId } from '../data/classes';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { Player, SKILL_KEYS, type CooldownAction } from '../entities/Player';
 import { createMenuButton } from '../ui/createMenuButton';
@@ -34,6 +35,8 @@ export class UIScene extends Phaser.Scene {
   private pauseMenu?: Phaser.GameObjects.Container;
   private gameOverMenu?: Phaser.GameObjects.Container;
   private clearMenu?: Phaser.GameObjects.Container;
+  private advancementMenu?: Phaser.GameObjects.Container;
+  private advancementButton?: Phaser.GameObjects.Container;
   private isPauseMenuOpen = false;
   private inventorySlots: InventorySlotView[] = [];
   private messageText?: Phaser.GameObjects.Text;
@@ -55,6 +58,8 @@ export class UIScene extends Phaser.Scene {
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
     this.clearMenu = undefined;
+    this.advancementMenu = undefined;
+    this.advancementButton = undefined;
 
     this.createHud();
     this.setPlayer(this.player);
@@ -73,9 +78,13 @@ export class UIScene extends Phaser.Scene {
     this.pauseMenu?.destroy();
     this.gameOverMenu?.destroy();
     this.clearMenu?.destroy();
+    this.advancementMenu?.destroy();
+    this.advancementButton?.destroy();
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
     this.clearMenu = undefined;
+    this.advancementMenu = undefined;
+    this.advancementButton = undefined;
     this.isPauseMenuOpen = false;
     this.player = player;
     this.gameScene = this.scene.get('GameScene') as GameScene;
@@ -244,6 +253,70 @@ export class UIScene extends Phaser.Scene {
     this.expText?.setText(`EXP: ${this.player.getExp()} / ${this.player.getMaxExp()}`);
     this.updateExpBar();
     this.updateCooldownHud();
+    this.updateAdvancementPrompt();
+  }
+
+  private updateAdvancementPrompt() {
+    if (!this.player) return;
+    const options = this.player.getAvailableAdvancements();
+    if (options.length === 0) {
+      this.advancementButton?.destroy();
+      this.advancementButton = undefined;
+      return;
+    }
+    if (this.advancementButton) return;
+
+    this.advancementButton = createMenuButton(
+      this,
+      CONSTANTS.GAME_WIDTH / 2,
+      250,
+      `Lv.${ADVANCEMENT_LEVEL} 轉職解鎖｜選擇進階職業`,
+      () => this.showAdvancementMenu(),
+      410
+    ).setScrollFactor(0).setDepth(1500);
+  }
+
+  private showAdvancementMenu() {
+    if (this.advancementMenu || !this.player || this.isPauseMenuOpen || this.gameOverMenu || this.clearMenu) return;
+    const options = this.player.getAvailableAdvancements();
+    if (options.length === 0) return;
+
+    this.gameScene?.pauseGame();
+    const actions = options.map((option) => ({
+      label: `${option.name}｜${option.tagline}\n加成：${this.formatAdvancementBonuses(option)}`,
+      action: () => this.selectAdvancement(option.id as AdvancedClassId)
+    }));
+    actions.push({ label: '稍後再決定', action: () => this.closeAdvancementMenu() });
+    this.advancementMenu = this.createModal('選擇進階職業', actions, 760, 700, 14);
+  }
+
+  private formatAdvancementBonuses(option: NonNullable<ReturnType<Player['getAvailableAdvancements']>[number]>) {
+    const bonuses = option.advancementBonuses ?? {};
+    const labels: string[] = [];
+    if (bonuses.attackPower !== undefined) labels.push(`攻擊 ${bonuses.attackPower}×`);
+    if (bonuses.attackSpeed !== undefined) labels.push(`攻速 ${bonuses.attackSpeed}×`);
+    if (bonuses.range !== undefined) labels.push(`距離 ${bonuses.range}×`);
+    if (bonuses.defense !== undefined) labels.push(`承傷 ${bonuses.defense}×`);
+    if (bonuses.skillCooldown !== undefined) labels.push(`技能冷卻 ${bonuses.skillCooldown}×`);
+    if (bonuses.moveSpeed !== undefined) labels.push(`移速 ${bonuses.moveSpeed}×`);
+    return labels.join('・');
+  }
+
+  private selectAdvancement(classId: AdvancedClassId) {
+    if (!this.gameScene?.advancePlayer(classId)) return;
+    this.advancementMenu?.destroy();
+    this.advancementMenu = undefined;
+    this.advancementButton?.destroy();
+    this.advancementButton = undefined;
+    this.updateHud();
+    this.gameScene.resumeGame();
+    this.showMessage(`轉職完成：${this.player?.getClassDefinition().name ?? ''}`);
+  }
+
+  private closeAdvancementMenu() {
+    this.advancementMenu?.destroy();
+    this.advancementMenu = undefined;
+    this.gameScene?.resumeGame();
   }
 
   private updateCooldownHud() {
@@ -313,6 +386,11 @@ export class UIScene extends Phaser.Scene {
   private handleEscape(event: KeyboardEvent) {
     if (event.repeat || this.gameOverMenu || this.clearMenu) return;
 
+    if (this.advancementMenu) {
+      this.closeAdvancementMenu();
+      return;
+    }
+
     if (this.isPauseMenuOpen) {
       this.hidePauseMenu();
     } else {
@@ -336,6 +414,8 @@ export class UIScene extends Phaser.Scene {
     if (!this.isPauseMenuOpen) return;
 
     this.pauseMenu?.destroy();
+    this.advancementMenu?.destroy();
+    this.advancementButton?.destroy();
     this.pauseMenu = undefined;
     this.isPauseMenuOpen = false;
     this.gameScene?.resumeGame();
@@ -371,7 +451,10 @@ export class UIScene extends Phaser.Scene {
 
   private createModal(
     title: string,
-    actions: Array<{ label: string; action: () => void }>
+    actions: Array<{ label: string; action: () => void }>,
+    panelWidth = 360,
+    buttonWidth = 220,
+    buttonFontSize = 20
   ): Phaser.GameObjects.Container {
     const centerX = CONSTANTS.GAME_WIDTH / 2;
     const centerY = CONSTANTS.GAME_HEIGHT / 2;
@@ -386,7 +469,7 @@ export class UIScene extends Phaser.Scene {
     );
     overlay.setInteractive();
 
-    const panel = this.add.rectangle(centerX, centerY, 360, panelHeight, 0x17202a, 0.96);
+    const panel = this.add.rectangle(centerX, centerY, panelWidth, panelHeight, 0x17202a, 0.96);
     panel.setStrokeStyle(3, 0xf1c40f, 1);
 
     const titleText = this.add.text(centerX, centerY - panelHeight / 2 + 52, title, {
@@ -398,15 +481,18 @@ export class UIScene extends Phaser.Scene {
     });
     titleText.setOrigin(0.5);
 
-    const buttons = actions.map((item, index) =>
-      createMenuButton(
+    const buttons = actions.map((item, index) => {
+      const button = createMenuButton(
         this,
         centerX,
         centerY - panelHeight / 2 + 118 + index * 58,
         item.label,
-        item.action
-      )
-    );
+        item.action,
+        buttonWidth
+      );
+      (button.list[1] as Phaser.GameObjects.Text).setFontSize(buttonFontSize).setWordWrapWidth(buttonWidth - 16);
+      return button;
+    });
 
     const modal = this.add.container(0, 0, [overlay, panel, titleText, ...buttons]);
     modal.setScrollFactor(0);
@@ -432,6 +518,8 @@ export class UIScene extends Phaser.Scene {
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
     this.clearMenu = undefined;
+    this.advancementMenu = undefined;
+    this.advancementButton = undefined;
     this.isPauseMenuOpen = false;
   }
 

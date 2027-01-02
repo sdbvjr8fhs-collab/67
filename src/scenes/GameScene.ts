@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
-import { CLASSES, DEFAULT_CLASS_ID, isClassId, type ClassId } from '../data/classes';
+import { DEFAULT_CLASS_ID, isPlayableClassId, PLAYABLE_CLASSES, type PlayableClassId } from '../data/classes';
+import type { AdvancedClassId } from '../data/classes';
 import { DEFAULT_MAP_ID, isMapId, MAPS, type MapDefinition, type MapId, type PortalDefinition } from '../data/maps';
 import { Boss } from '../entities/Boss';
 import { Monster } from '../entities/Monster';
@@ -35,7 +36,7 @@ export class GameScene extends Phaser.Scene {
   private bosses?: Phaser.Physics.Arcade.Group;
   private boss?: Boss;
   private currentMap!: MapDefinition;
-  private currentCharacterId: ClassId = DEFAULT_CLASS_ID;
+  private currentCharacterId: PlayableClassId = DEFAULT_CLASS_ID;
   private savedHp?: number;
   private savedMp?: number;
   private savedLevel?: number;
@@ -56,7 +57,7 @@ export class GameScene extends Phaser.Scene {
 
   public init(data: GameSceneData = {}) {
     this.currentMap = MAPS[isMapId(data.mapId) ? data.mapId : DEFAULT_MAP_ID];
-    this.currentCharacterId = isClassId(data.characterId) ? data.characterId : DEFAULT_CLASS_ID;
+    this.currentCharacterId = isPlayableClassId(data.characterId) ? data.characterId : DEFAULT_CLASS_ID;
     this.savedHp = Number.isFinite(data.hp) ? data.hp : undefined;
     this.savedMp = Number.isFinite(data.mp) ? data.mp : undefined;
     this.savedLevel = Number.isFinite(data.level) ? data.level : undefined;
@@ -77,7 +78,7 @@ export class GameScene extends Phaser.Scene {
     this.createMapPlatforms();
 
     const { x, y } = this.currentMap.playerSpawn;
-    this.player = new Player(this, x, y, CLASSES[this.currentCharacterId]);
+    this.player = new Player(this, x, y, PLAYABLE_CLASSES[this.currentCharacterId]);
     if (this.savedLevel !== undefined && this.savedExp !== undefined) {
       this.player.setProgressionState(this.savedLevel, this.savedExp);
     }
@@ -142,6 +143,13 @@ export class GameScene extends Phaser.Scene {
 
   public returnToSafeZone() {
     this.changeMap(DEFAULT_MAP_ID);
+  }
+
+  /** 套用 UI 確認的進階職業，並確保後續換圖沿用新職業。 */
+  public advancePlayer(classId: AdvancedClassId): boolean {
+    if (!this.player?.changeClass(classId)) return false;
+    this.currentCharacterId = classId;
+    return true;
   }
 
   public update(time: number, delta: number) {
