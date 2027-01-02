@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from './constants';
 import { GameScene } from './scenes/GameScene';
+import { TitleScene } from './scenes/TitleScene';
+import { UIScene } from './scenes/UIScene';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -16,7 +18,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false
     }
   },
-  scene: [GameScene]
+  scene: [TitleScene, GameScene, UIScene]
 };
 
 window.addEventListener('load', () => {

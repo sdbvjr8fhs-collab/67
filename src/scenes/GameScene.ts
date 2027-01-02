@@ -26,7 +26,7 @@ export class GameScene extends Phaser.Scene {
     this.createMapPlatforms();
 
     // 4. 建立玩家
-    this.player = new Player(this, 150, 450);
+    this.player = new Player(this, CONSTANTS.PLAYER_REVIVE_X, CONSTANTS.PLAYER_REVIVE_Y);
 
     // 5. 建立怪物群
     this.monsters = this.physics.add.group({
@@ -103,73 +103,53 @@ export class GameScene extends Phaser.Scene {
     cam.setBounds(0, 0, CONSTANTS.WORLD_WIDTH, CONSTANTS.WORLD_HEIGHT);
     cam.startFollow(this.player, true, 0.1, 0.1);
 
-    // 8. 畫布上的固定 UI 指引
-    this.createUI();
-    this.createHpHud();
+    // 8. HUD 與選單由獨立的 UIScene 管理
+    this.scene.launch('UIScene', { player: this.player });
 
     // 9. 死亡與重新開始 (R 鍵僅在死亡後生效)
-    this.player.once('died', this.showGameOver, this);
+    this.player.on('died', this.handlePlayerDied, this);
     this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.R).on('down', () => {
-      if (this.player.getIsDead()) this.scene.restart();
+      if (this.player.getIsDead()) this.restartLevel();
     });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
-  private createHpHud() {
-    const format = (hp: number, maxHp: number, mp: number, maxMp: number) =>
-      `HP: ${hp} / ${maxHp}\nMP: ${mp} / ${maxMp}`;
-    const hpText = this.add.text(
-      CONSTANTS.GAME_WIDTH - 16,
-      16,
-      format(
-        this.player.getHp(),
-        this.player.getMaxHp(),
-        this.player.getMp(),
-        this.player.getMaxMp()
-      ),
-      {
-        fontSize: '18px',
-        color: '#2ecc71',
-        fontStyle: 'bold',
-        backgroundColor: '#000000aa',
-        padding: { x: 10, y: 8 }
-      }
-    );
-    hpText.setOrigin(1, 0);
-    hpText.setScrollFactor(0);
-    hpText.setDepth(1000);
-
-    const updateHud = () => {
-      hpText.setText(
-        format(
-          this.player.getHp(),
-          this.player.getMaxHp(),
-          this.player.getMp(),
-          this.player.getMaxMp()
-        )
-      );
-    };
-    this.player.on('hp-changed', updateHud);
-    this.player.on('mp-changed', updateHud);
+  public pauseGame() {
+    if (!this.scene.isPaused()) {
+      this.scene.pause();
+    }
   }
 
-  private showGameOver() {
-    const gameOverText = this.add.text(
-      CONSTANTS.GAME_WIDTH / 2,
-      CONSTANTS.GAME_HEIGHT / 2,
-      ['Game Over', '按 R 重新開始'],
-      {
-        fontSize: '32px',
-        color: '#ff3333',
-        fontStyle: 'bold',
-        align: 'center',
-        backgroundColor: '#000000cc',
-        padding: { x: 32, y: 20 },
-        lineSpacing: 12
-      }
-    );
-    gameOverText.setOrigin(0.5);
-    gameOverText.setScrollFactor(0);
-    gameOverText.setDepth(1001);
+  public resumeGame() {
+    if (this.scene.isPaused()) {
+      this.scene.resume();
+    }
+  }
+
+  public revivePlayer() {
+    if (!this.player.getIsDead()) return;
+
+    this.player.revive(CONSTANTS.PLAYER_REVIVE_X, CONSTANTS.PLAYER_REVIVE_Y);
+    this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+    this.events.emit('player-revived');
+  }
+
+  public restartLevel() {
+    this.scene.restart();
+  }
+
+  public quitToTitle() {
+    this.scene.stop('UIScene');
+    this.scene.start('TitleScene');
+  }
+
+  private handlePlayerDied() {
+    this.events.emit('player-died');
+  }
+
+  private cleanup() {
+    this.player?.off('died', this.handlePlayerDied, this);
+    this.scene.stop('UIScene');
   }
 
   private createBackground() {
@@ -258,27 +238,6 @@ export class GameScene extends Phaser.Scene {
       monster.setBounce(0.1);
       (monster.body as Phaser.Physics.Arcade.Body).setAllowGravity(true);
     });
-  }
-
-  private createUI() {
-    // 建立固定在畫布上的 UI (不隨攝影機捲動)
-    const uiText = this.add.text(16, 16, [
-      '【 楓之谷風格 2D 橫向捲軸 MVP 原型 】',
-      '移動: A / D 或 左右方向鍵',
-      '跳躍: W / 空白鍵 / 上方向鍵 (可二段跳)',
-      '下跳: 下方向鍵 + 空白鍵 (穿透橘色單向平台)',
-      '攻擊: Z 或 Ctrl',
-      '翻滾: Shift｜技能一: U｜大招: I',
-      '補給: 1 加血｜2 加藍'
-    ], {
-      fontSize: '14px',
-      color: '#ffffff',
-      backgroundColor: '#000000aa',
-      padding: { x: 10, y: 8 },
-      lineSpacing: 4
-    });
-    uiText.setScrollFactor(0);
-    uiText.setDepth(1000);
   }
 
   public update(time: number, delta: number) {

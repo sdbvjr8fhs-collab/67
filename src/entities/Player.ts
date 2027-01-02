@@ -68,6 +68,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private maxMp = MAX_MP;
   private mpRegenTimer = 0;
   private hpBar!: Phaser.GameObjects.Graphics;
+  private invincibilityTimer?: Phaser.Time.TimerEvent;
+  private stateVersion = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     if (!scene.textures.exists('player_tex')) {
@@ -199,7 +201,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.canDoubleJump = false;
         this.isDoubleJumpTinted = true;
         this.updateTint();
+        const stateVersion = this.stateVersion;
         this.scene.time.delayedCall(150, () => {
+          if (stateVersion !== this.stateVersion) return;
           this.isDoubleJumpTinted = false;
           this.updateTint();
         });
@@ -314,7 +318,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   private triggerDropThrough() {
     this.isDroppingThrough = true;
+    const stateVersion = this.stateVersion;
     this.scene.time.delayedCall(CONSTANTS.DROP_THROUGH_DURATION, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.isDroppingThrough = false;
     });
   }
@@ -345,6 +351,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   private performAttack() {
+    const stateVersion = this.stateVersion;
     this.isAttacking = true;
     this.attackCooldown = true;
     this.hitTargetsThisSwing.clear();
@@ -358,6 +365,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.updateTint();
 
     this.scene.time.delayedCall(CONSTANTS.ATTACK_DURATION, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.isAttacking = false;
       if (attackBody) attackBody.enable = false;
       this.attackHitbox.setActive(false);
@@ -366,19 +374,23 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     });
 
     this.scene.time.delayedCall(CONSTANTS.ATTACK_COOLDOWN, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.attackCooldown = false;
     });
   }
 
   private performRoll() {
+    const stateVersion = this.stateVersion;
     this.isRolling = true;
     this.rollCooldown = true;
     this.setVelocityX((this.facingRight ? 1 : -1) * ROLL_SPEED);
 
     this.scene.time.delayedCall(ROLL_DURATION, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.isRolling = false;
     });
     this.scene.time.delayedCall(ROLL_COOLDOWN, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.rollCooldown = false;
     });
   }
@@ -386,6 +398,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private performSkillOne() {
     if (this.skillOneCooldown || !this.spendMp(SKILL_ONE_MP_COST)) return;
 
+    const stateVersion = this.stateVersion;
     this.isSkillOneActive = true;
     this.skillOneCooldown = true;
     this.hitTargetsThisSkillOne.clear();
@@ -398,12 +411,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.skillOneHitbox.setVisible(true);
 
     this.scene.time.delayedCall(SKILL_ONE_DURATION, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.isSkillOneActive = false;
       body.enable = false;
       this.skillOneHitbox.setActive(false);
       this.skillOneHitbox.setVisible(false);
     });
     this.scene.time.delayedCall(SKILL_ONE_COOLDOWN, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.skillOneCooldown = false;
     });
   }
@@ -411,6 +426,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private performUltimate() {
     if (this.ultimateCooldown || !this.spendMp(ULTIMATE_MP_COST)) return;
 
+    const stateVersion = this.stateVersion;
     this.isUltimateActive = true;
     this.ultimateCooldown = true;
     this.hitTargetsThisUltimate.clear();
@@ -423,12 +439,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.ultimateHitbox.setVisible(true);
 
     this.scene.time.delayedCall(ULTIMATE_DURATION, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.isUltimateActive = false;
       body.enable = false;
       this.ultimateHitbox.setActive(false);
       this.ultimateHitbox.setVisible(false);
     });
     this.scene.time.delayedCall(ULTIMATE_COOLDOWN, () => {
+      if (stateVersion !== this.stateVersion) return;
       this.ultimateCooldown = false;
     });
   }
@@ -499,18 +517,22 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
     });
 
-    this.scene.time.delayedCall(CONSTANTS.PLAYER_INVINCIBLE_DURATION, () => {
+    this.invincibilityTimer?.remove(false);
+    this.invincibilityTimer = this.scene.time.delayedCall(CONSTANTS.PLAYER_INVINCIBLE_DURATION, () => {
       this.isInvincible = false;
+      this.invincibilityTimer = undefined;
       this.updateTint();
     });
   }
 
   private die() {
+    this.stateVersion++;
     this.isDead = true;
     this.isAttacking = false;
     this.isRolling = false;
     this.isSkillOneActive = false;
     this.isUltimateActive = false;
+    this.isInvincible = false;
     this.hurtTimer = 0;
     this.setVelocity(0, 0);
 
@@ -536,6 +558,60 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.emit('died');
   }
 
+  public revive(x: number, y: number) {
+    this.stateVersion++;
+    this.invincibilityTimer?.remove(false);
+    this.scene.tweens.killTweensOf(this);
+
+    this.isDead = false;
+    this.isAttacking = false;
+    this.attackCooldown = false;
+    this.isDroppingThrough = false;
+    this.hurtTimer = 0;
+    this.isDoubleJumpTinted = false;
+    this.isRolling = false;
+    this.rollCooldown = false;
+    this.isSkillOneActive = false;
+    this.skillOneCooldown = false;
+    this.isUltimateActive = false;
+    this.ultimateCooldown = false;
+    this.hitTargetsThisSwing.clear();
+    this.hitTargetsThisSkillOne.clear();
+    this.hitTargetsThisUltimate.clear();
+    this.mpRegenTimer = 0;
+    this.hp = this.maxHp;
+    this.mp = this.maxMp;
+
+    this.setPosition(x, y);
+    this.setVelocity(0, 0);
+    this.setActive(true);
+    this.setVisible(true);
+    this.setAlpha(1);
+
+    const body = this.body as Phaser.Physics.Arcade.Body;
+    body.enable = true;
+    const attackBody = this.attackHitbox.body as Phaser.Physics.Arcade.Body;
+    const skillOneBody = this.skillOneHitbox.body as Phaser.Physics.Arcade.Body;
+    const ultimateBody = this.ultimateHitbox.body as Phaser.Physics.Arcade.Body;
+    attackBody.enable = false;
+    skillOneBody.enable = false;
+    ultimateBody.enable = false;
+    this.attackHitbox.setActive(false).setVisible(false);
+    this.skillOneHitbox.setActive(false).setVisible(false);
+    this.ultimateHitbox.setActive(false).setVisible(false);
+
+    this.isInvincible = true;
+    this.invincibilityTimer = this.scene.time.delayedCall(CONSTANTS.PLAYER_INVINCIBLE_DURATION, () => {
+      this.isInvincible = false;
+      this.invincibilityTimer = undefined;
+      this.updateTint();
+    });
+    this.updateTint();
+    this.updateHpBar();
+    this.emit('hp-changed', this.hp, this.maxHp);
+    this.emit('mp-changed', this.mp, this.maxMp);
+  }
+
   public getIsDead(): boolean {
     return this.isDead;
   }
@@ -557,6 +633,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   public override destroy(fromScene?: boolean) {
+    this.invincibilityTimer?.remove(false);
     if (this.hpBar) this.hpBar.destroy();
     if (this.attackHitbox) this.attackHitbox.destroy();
     if (this.skillOneHitbox) this.skillOneHitbox.destroy();
