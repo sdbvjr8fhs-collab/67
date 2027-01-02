@@ -100,7 +100,7 @@ export class StatusEffectManager {
       def: { ...def, duration },
       remaining: duration,
       tickTimer: current?.tickTimer ?? 0,
-      shieldLeft: def.type === 'shield' ? def.potency : 0
+      shieldLeft: def.type === 'shield' && Number.isFinite(def.potency) ? Math.max(0, def.potency) : 0
     });
   }
 
@@ -162,12 +162,18 @@ export class StatusEffectManager {
 
   /** 護盾吸收傷害，回傳吸收後剩餘需承受的傷害。 */
   public absorb(amount: number): number {
+    if (!Number.isFinite(amount)) return 0;
+    const incoming = Math.max(0, amount);
+    if (incoming <= 0) return 0;
+
     const shield = this.active.get('shield');
-    if (!shield || amount <= 0) return amount;
-    const absorbed = Math.min(shield.shieldLeft, amount);
+    if (!shield) return incoming;
+
+    shield.shieldLeft = Number.isFinite(shield.shieldLeft) ? Math.max(0, shield.shieldLeft) : 0;
+    const absorbed = Math.min(shield.shieldLeft, incoming);
     shield.shieldLeft -= absorbed;
     if (shield.shieldLeft <= 0) this.active.delete('shield');
-    return amount - absorbed;
+    return Math.max(0, incoming - absorbed);
   }
 
   public list(): Array<{ type: StatusType; remaining: number }> {

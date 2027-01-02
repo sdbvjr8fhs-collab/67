@@ -768,15 +768,25 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   public takeDamage(rawAmount: number, attackerX: number) {
     if (this.isDead || this.isInvincible || this.isRolling) return;
 
+    const safeRawAmount = Number.isFinite(rawAmount) ? Math.max(0, rawAmount) : 0;
+    if (safeRawAmount <= 0) return;
+
     // 受到攻擊（即使被護盾吸收）都會打斷讀條
     this.combat?.interrupt();
 
     const defenseMultiplier = 100 / (100 + this.getDefense());
-    const reduced = rawAmount * defenseMultiplier * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1);
-    const amount = Math.round(this.status.absorb(reduced));
+    const reduced = safeRawAmount * defenseMultiplier * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1);
+    const actualDamage = Number.isFinite(reduced) ? Math.max(0, reduced) : 0;
+    if (actualDamage <= 0) return;
+
+    // 先計算減傷後的傷害，再由護盾吸收；HP 只承受護盾未吸收的溢出量。
+    const overflowDamage = this.status.absorb(actualDamage);
+    const amount = Math.max(0, Math.round(overflowDamage));
     if (this.status.getShield() <= 0) this.updateTint();
     if (amount <= 0) {
       this.combat?.effects.floatText(this.x, this.y - 46, '吸收', '#85c1e9', 14);
+      // 接觸重疊會每個物理步驟回呼；即使 HP 傷害為 0，也要用無敵時間避免同次命中重複扣盾。
+      this.startInvincibility();
       return;
     }
 
@@ -787,13 +797,18 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       return;
     }
 
-    this.isInvincible = true;
     this.hurtTimer = HURT_STUN_DURATION;
 
     const knockbackDir = this.x >= attackerX ? 1 : -1;
     this.setVelocity(knockbackDir * CONSTANTS.PLAYER_KNOCKBACK_X, CONSTANTS.PLAYER_KNOCKBACK_Y);
     this.updateTint();
 
+    this.startInvincibility();
+  }
+
+  private startInvincibility() {
+    this.isInvincible = true;
+    this.updateTint();
     this.scene.tweens.add({
       targets: this,
       alpha: 0.4,

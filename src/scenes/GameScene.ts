@@ -418,7 +418,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createMapHud() {
-    const mapName = createGameText(this, 16, 224, `地圖：${this.currentMap.name}｜${this.player.getCharacter().name}`, {
+    const mapName = createGameText(this, 16, 280, `地圖：${this.currentMap.name}｜${this.player.getCharacter().name}`, {
       fontSize: '16px', color: '#f1c40f', backgroundColor: '#000000aa', padding: { x: 8, y: 5 }
     }).setScrollFactor(0).setDepth(1000);
     mapName.setDepth(1000);

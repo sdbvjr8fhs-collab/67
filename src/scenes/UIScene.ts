@@ -144,6 +144,7 @@ export class UIScene extends Phaser.Scene {
 
     this.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.on('keydown-B', this.handleInventoryKey, this);
+    this.input.keyboard?.on('keydown-P', this.handleShopKey, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
@@ -252,6 +253,7 @@ export class UIScene extends Phaser.Scene {
       '攻擊: 滑鼠左鍵 / Z / Ctrl（朝滑鼠方向）',
       `翻滾: Shift｜技能: Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜C ${this.player?.getSkillName('skillThree') ?? '特色技能'}（Lv.${SECOND_SKILL_UNLOCK_LEVEL}）｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
       `補給: 1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水`,
+      '商店: P 或右上角「商店」按鈕',
       '傳送門: 站在傳送門前按 F',
       '暫停: ESC 或右上角按鈕'
     ], {
@@ -762,7 +764,7 @@ export class UIScene extends Phaser.Scene {
       });
       const actionLabel = item.equipmentSlot
         ? (this.player?.isEquipped(itemId) ? '卸下' : '裝備')
-        : '出售';
+        : '全部出售';
       const actionButton = this.addUiButton(cardX + 96, rowY + 11, actionLabel, () => {
         if (!this.player) return;
         if (item.equipmentSlot) {
@@ -774,10 +776,11 @@ export class UIScene extends Phaser.Scene {
           this.refreshInventoryActions();
           this.updateHud();
         } else {
-          if (!this.player.sellItem(itemId)) this.showMessage('沒有可出售的道具');
-          else this.showMessage(`出售 ${item.name}，獲得 ${item.sellPrice} 金幣`);
+          const amount = this.player.getInventory().getCount(itemId);
+          if (!this.player.sellItem(itemId, amount)) this.showMessage('沒有可出售的道具');
+          else this.showMessage(`出售 ${item.name} ×${amount}，獲得 ${item.sellPrice * amount} 金幣`);
         }
-      }, 54, { fontSize: '14px', padding: { x: 3, y: 5 } }, 30);
+      }, item.equipmentSlot ? 54 : 86, { fontSize: '14px', padding: { x: 3, y: 5 } }, 30);
       actionButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
       const sellButton = item.equipmentSlot
         ? this.addUiButton(cardX + 153, rowY + 11, '出售', () => {
@@ -872,6 +875,18 @@ export class UIScene extends Phaser.Scene {
     if (event.repeat) return;
     this.closeSkillPanel();
     this.toggleInventoryPanel();
+  }
+
+  private handleShopKey(event: KeyboardEvent) {
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || this.isUiTextInputFocused()) return;
+    this.toggleShopPanel();
+  }
+
+  private isUiTextInputFocused(): boolean {
+    const activeElement = document.activeElement;
+    return activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement ||
+      activeElement instanceof HTMLSelectElement ||
+      (activeElement instanceof HTMLElement && activeElement.isContentEditable);
   }
 
   private createShopPanel() {
@@ -1328,6 +1343,7 @@ export class UIScene extends Phaser.Scene {
   private cleanup() {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.off('keydown-B', this.handleInventoryKey, this);
+    this.input.keyboard?.off('keydown-P', this.handleShopKey, this);
     this.unbindGameEvents();
     this.clearLevelUpFeedback();
     this.clearInventoryHud();

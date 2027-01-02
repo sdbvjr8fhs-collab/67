@@ -46,7 +46,7 @@ export const ITEM_IDS: ItemId[] = [
 export const ITEMS: Record<ItemId, ItemDefinition> = {
   'health-potion': {
     id: 'health-potion', name: '持續回復血瓶', description: '5 秒內每秒恢復 6 HP，共恢復 30 HP。',
-    color: 0xe74c3c, shape: 'potion', rarity: 'common', category: 'consumable', sellPrice: 12, hotkey: '1',
+    color: 0x2ecc71, shape: 'potion', rarity: 'common', category: 'consumable', sellPrice: 12, hotkey: '1',
     consumable: { kind: 'health', regen: { duration: 5000, potency: 6, tickInterval: 1000 }, cooldown: 5000 }
   },
   'instant-health-potion': {
