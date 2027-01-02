@@ -7,17 +7,21 @@ const MP_REGEN_AMOUNT = 4;
 const MP_REGEN_INTERVAL = 1000;
 const HEALTH_POTION_AMOUNT = 30;
 const MANA_POTION_AMOUNT = 35;
+const HEALTH_POTION_COOLDOWN = 5000;
+const MANA_POTION_COOLDOWN = 3000;
 const ROLL_SPEED = 520;
 const ROLL_DURATION = 180;
 const ROLL_COOLDOWN = 650;
 const SKILL_ONE_MP_COST = 20;
 const SKILL_ONE_DAMAGE = 45;
+const SKILL_ONE_DAMAGE_GROWTH_PER_LEVEL = 3;
 const SKILL_ONE_DURATION = 240;
 const SKILL_ONE_COOLDOWN = 450;
 const SKILL_ONE_WIDTH = 110;
 const SKILL_ONE_HEIGHT = 60;
 const ULTIMATE_MP_COST = 55;
 const ULTIMATE_DAMAGE = 90;
+const ULTIMATE_DAMAGE_GROWTH_PER_LEVEL = 6;
 const ULTIMATE_DURATION = 420;
 const ULTIMATE_COOLDOWN = 1200;
 const ULTIMATE_WIDTH = 190;
@@ -55,8 +59,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private rollCooldown = false;
   private isSkillOneActive = false;
   private skillOneCooldown = false;
+  private skillOneCooldownRemaining = 0;
   private isUltimateActive = false;
   private ultimateCooldown = false;
+  private ultimateCooldownRemaining = 0;
+  private healthPotionCooldownRemaining = 0;
+  private manaPotionCooldownRemaining = 0;
   private attackFacingRight = true;
   private skillOneFacingRight = true;
   private ultimateFacingRight = true;
@@ -151,6 +159,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       return;
     }
 
+    this.updateCooldowns(delta);
     this.regenerateMp(delta);
 
     const body = this.body as Phaser.Physics.Arcade.Body;
@@ -190,8 +199,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const healthPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyOne);
     const manaPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyTwo);
 
-    if (healthPotionPressed) this.restoreHp(HEALTH_POTION_AMOUNT);
-    if (manaPotionPressed) this.restoreMp(MANA_POTION_AMOUNT);
+    if (healthPotionPressed) this.useHealthPotion();
+    if (manaPotionPressed) this.useManaPotion();
 
     if (rollPressed && !isHurt && this.canStartCombatAction() && !this.rollCooldown) {
       this.performRoll();
@@ -306,6 +315,25 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.mpRegenTimer -= MP_REGEN_INTERVAL;
       this.restoreMp(MP_REGEN_AMOUNT);
     }
+  }
+
+  private updateCooldowns(delta: number) {
+    this.skillOneCooldownRemaining = Math.max(0, this.skillOneCooldownRemaining - delta);
+    this.ultimateCooldownRemaining = Math.max(0, this.ultimateCooldownRemaining - delta);
+    this.healthPotionCooldownRemaining = Math.max(0, this.healthPotionCooldownRemaining - delta);
+    this.manaPotionCooldownRemaining = Math.max(0, this.manaPotionCooldownRemaining - delta);
+  }
+
+  private useHealthPotion() {
+    if (this.healthPotionCooldownRemaining > 0 || this.hp >= this.maxHp) return;
+    this.restoreHp(HEALTH_POTION_AMOUNT);
+    this.healthPotionCooldownRemaining = HEALTH_POTION_COOLDOWN;
+  }
+
+  private useManaPotion() {
+    if (this.manaPotionCooldownRemaining > 0 || this.mp >= this.maxMp) return;
+    this.restoreMp(MANA_POTION_AMOUNT);
+    this.manaPotionCooldownRemaining = MANA_POTION_COOLDOWN;
   }
 
   private restoreHp(amount: number) {
@@ -431,6 +459,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const stateVersion = this.stateVersion;
     this.isSkillOneActive = true;
     this.skillOneCooldown = true;
+    this.skillOneCooldownRemaining = SKILL_ONE_COOLDOWN;
     this.hitTargetsThisSkillOne.clear();
     this.skillOneFacingRight = this.facingRight;
     this.syncSkillOneHitboxPosition();
@@ -459,6 +488,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const stateVersion = this.stateVersion;
     this.isUltimateActive = true;
     this.ultimateCooldown = true;
+    this.ultimateCooldownRemaining = ULTIMATE_COOLDOWN;
     this.hitTargetsThisUltimate.clear();
     this.ultimateFacingRight = this.facingRight;
     this.syncUltimateHitboxPosition();
@@ -512,11 +542,32 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   public getSkillOneDamage(): number {
-    return Math.round(SKILL_ONE_DAMAGE * this.character.skillOneMultiplier);
+    // 傷害公式：round((基礎傷害 + (角色等級 - 1) * 每級成長) * 職業倍率)。
+    return Math.round(
+      (SKILL_ONE_DAMAGE + (this.level - 1) * SKILL_ONE_DAMAGE_GROWTH_PER_LEVEL) *
+        this.character.skillOneMultiplier
+    );
   }
 
   public getUltimateDamage(): number {
-    return Math.round(ULTIMATE_DAMAGE * this.character.ultimateMultiplier);
+    // 傷害公式：round((基礎傷害 + (角色等級 - 1) * 每級成長) * 職業倍率)。
+    return Math.round(
+      (ULTIMATE_DAMAGE + (this.level - 1) * ULTIMATE_DAMAGE_GROWTH_PER_LEVEL) *
+        this.character.ultimateMultiplier
+    );
+  }
+
+  public getCooldownRemaining(action: 'skill' | 'ultimate' | 'healthPotion' | 'manaPotion'): number {
+    switch (action) {
+      case 'skill':
+        return this.skillOneCooldownRemaining;
+      case 'ultimate':
+        return this.ultimateCooldownRemaining;
+      case 'healthPotion':
+        return this.healthPotionCooldownRemaining;
+      case 'manaPotion':
+        return this.manaPotionCooldownRemaining;
+    }
   }
 
   public getAttackDamage(): number {
@@ -614,8 +665,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.rollCooldown = false;
     this.isSkillOneActive = false;
     this.skillOneCooldown = false;
+    this.skillOneCooldownRemaining = 0;
     this.isUltimateActive = false;
     this.ultimateCooldown = false;
+    this.ultimateCooldownRemaining = 0;
+    this.healthPotionCooldownRemaining = 0;
+    this.manaPotionCooldownRemaining = 0;
     this.hitTargetsThisSwing.clear();
     this.hitTargetsThisSkillOne.clear();
     this.hitTargetsThisUltimate.clear();

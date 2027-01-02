@@ -15,6 +15,7 @@ export class UIScene extends Phaser.Scene {
   private mpText?: Phaser.GameObjects.Text;
   private levelText?: Phaser.GameObjects.Text;
   private expText?: Phaser.GameObjects.Text;
+  private cooldownText?: Phaser.GameObjects.Text;
   private expBar?: Phaser.GameObjects.Graphics;
   private levelUpText?: Phaser.GameObjects.Text;
   private pauseMenu?: Phaser.GameObjects.Container;
@@ -45,6 +46,10 @@ export class UIScene extends Phaser.Scene {
 
     this.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
+  }
+
+  public update() {
+    this.updateCooldownHud();
   }
 
   public setPlayer(player: Player) {
@@ -137,6 +142,14 @@ export class UIScene extends Phaser.Scene {
       fontStyle: 'bold'
     }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(1002);
     this.expBar = this.add.graphics().setScrollFactor(0).setDepth(1001);
+
+    this.cooldownText = this.add.text(16, 256, '', {
+      fontSize: '13px',
+      color: '#ffffff',
+      backgroundColor: '#000000aa',
+      padding: { x: 8, y: 6 },
+      lineSpacing: 3
+    }).setOrigin(0, 0).setScrollFactor(0).setDepth(1000);
   }
 
   private updateHud() {
@@ -147,6 +160,22 @@ export class UIScene extends Phaser.Scene {
     this.levelText?.setText(`LV.${this.player.getLevel()}`);
     this.expText?.setText(`EXP: ${this.player.getExp()} / ${this.player.getMaxExp()}`);
     this.updateExpBar();
+    this.updateCooldownHud();
+  }
+
+  private updateCooldownHud() {
+    if (!this.player || !this.cooldownText) return;
+
+    const formatCooldown = (action: 'skill' | 'ultimate' | 'healthPotion' | 'manaPotion') => {
+      const remaining = this.player!.getCooldownRemaining(action);
+      return remaining > 0 ? `${(remaining / 1000).toFixed(1)}秒` : '就緒';
+    };
+
+    this.cooldownText.setText([
+      `冷卻｜U 技能：${formatCooldown('skill')}　I 大招：${formatCooldown('ultimate')}`,
+      `1 補血：${formatCooldown('healthPotion')}　2 補藍：${formatCooldown('manaPotion')}`,
+      `技能傷害：${this.player.getSkillOneDamage()}｜大招傷害：${this.player.getUltimateDamage()}`
+    ]);
   }
 
   private updateExpBar() {
@@ -307,6 +336,7 @@ export class UIScene extends Phaser.Scene {
     this.mpText = undefined;
     this.levelText = undefined;
     this.expText = undefined;
+    this.cooldownText = undefined;
     this.expBar = undefined;
     this.levelUpText = undefined;
     this.pauseMenu = undefined;
