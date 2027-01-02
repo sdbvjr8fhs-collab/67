@@ -4,6 +4,16 @@ import { createGameText } from '../ui/createGameText';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import type { DamageOptions } from '../systems/combat/types';
 
+export interface MonsterOptions {
+  respawn?: boolean;
+  elite?: boolean;
+}
+
+const ELITE_MAX_HP = 320;
+const ELITE_EXP_REWARD = 120;
+const ELITE_SCALE = 1.35;
+const ELITE_BASE_TINT = 0xff7b7b;
+
 export class Monster extends Phaser.Physics.Arcade.Sprite {
   private hp: number = CONSTANTS.MONSTER_MAX_HP;
   private maxHp: number = CONSTANTS.MONSTER_MAX_HP;
@@ -19,12 +29,21 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
   private tintTimer?: Phaser.Time.TimerEvent;
   private respawnTimer?: Phaser.Time.TimerEvent;
   private readonly expReward: number;
+  private readonly canRespawn: boolean;
+  private readonly isElite: boolean;
   private readonly status = new StatusEffectManager((type, potency) => {
     if (type === 'poison') this.takeDamage(potency, this.x, { knockback: 0, color: '#58d68d' });
     else if (type === 'burn') this.takeDamage(potency, this.x, { knockback: 0, color: '#ff6b35' });
   });
 
-  constructor(scene: Phaser.Scene, x: number, y: number, patrolDistance: number = 150, expReward: number = 30) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    patrolDistance: number = 150,
+    expReward: number = 30,
+    options: MonsterOptions = {}
+  ) {
     if (!scene.textures.exists('slime_tex')) {
       const g = scene.make.graphics({ x: 0, y: 0 });
       // 史萊姆色塊 (綠色半圓或圓角矩形)
@@ -42,17 +61,25 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     }
 
     super(scene, x, y, 'slime_tex');
+    this.isElite = options.elite === true;
+    this.canRespawn = options.respawn ?? true;
+    this.maxHp = this.isElite ? ELITE_MAX_HP : CONSTANTS.MONSTER_MAX_HP;
+    this.hp = this.maxHp;
     this.spawnX = x;
     this.spawnY = y;
     this.patrolMinX = x - patrolDistance;
     this.patrolMaxX = x + patrolDistance;
-    this.expReward = expReward;
+    this.expReward = this.isElite ? ELITE_EXP_REWARD : expReward;
 
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
     this.setCollideWorldBounds(true);
     this.setBounce(0.1);
+    if (this.isElite) {
+      this.setScale(ELITE_SCALE);
+      this.setTint(ELITE_BASE_TINT);
+    }
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     // 史萊姆圖形從貼圖 y=10 開始；碰撞箱避開透明區並與可見形狀對齊。
@@ -113,7 +140,9 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
       this.tintTimer?.remove(false);
       this.tintTimer = this.scene.time.delayedCall(100, () => {
         this.tintTimer = undefined;
-        if (this.isAlive) this.clearTint();
+        if (!this.isAlive) return;
+        if (this.isElite) this.setTint(ELITE_BASE_TINT);
+        else this.clearTint();
       });
 
       // 擊退效果與受擊硬直（knockback 為倍率）
@@ -174,18 +203,22 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.hpBar.setVisible(false);
     this.emit('defeated', this.expReward, this.x, this.y);
 
-    // 幾秒後重生
+    // 副本不重生怪物
     this.respawnTimer?.remove(false);
-    this.respawnTimer = this.scene.time.delayedCall(CONSTANTS.MONSTER_RESPAWN_TIME, () => {
-      this.respawnTimer = undefined;
-      this.respawn();
-    });
+    this.respawnTimer = undefined;
+    if (this.canRespawn) {
+      this.respawnTimer = this.scene.time.delayedCall(CONSTANTS.MONSTER_RESPAWN_TIME, () => {
+        this.respawnTimer = undefined;
+        this.respawn();
+      });
+    }
   }
 
   private respawn() {
     this.tintTimer?.remove(false);
     this.tintTimer = undefined;
-    this.clearTint();
+    if (this.isElite) this.setTint(ELITE_BASE_TINT);
+    else this.clearTint();
     this.isAlive = true;
     this.isHitStunned = false;
     this.status.clear();
@@ -218,6 +251,10 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     return this.isAlive;
   }
 
+  public getIsElite(): boolean {
+    return this.isElite;
+  }
+
   public getIsHitStunned(): boolean {
     return this.isHitStunned;
   }
@@ -236,15 +273,16 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     else if (this.status.has('weaken')) this.setTint(0xa569bd);
     else if (this.status.has('slow')) this.setTint(0x85c1e9);
     else if (this.status.has('defense-down')) this.setTint(0xf0b27a);
+    else if (this.isElite) this.setTint(ELITE_BASE_TINT);
     else this.clearTint();
   }
 
   private updateHpBar() {
     this.hpBar.clear();
-    const bw = 36;
+    const bw = this.isElite ? 48 : 36;
     const bh = 5;
     const x = this.x - bw / 2;
-    const y = this.y - CONSTANTS.MONSTER_HEIGHT / 2 - 10;
+    const y = this.y - (CONSTANTS.MONSTER_HEIGHT * (this.isElite ? ELITE_SCALE : 1)) / 2 - 10;
 
     this.hpBar.fillStyle(0x000000, 0.7);
     this.hpBar.fillRect(x, y, bw, bh);

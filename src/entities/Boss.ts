@@ -142,15 +142,28 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     projectile.destroy();
   }
 
-  public override destroy(fromScene?: boolean) {
+  public shutdown() {
     this.stateToken++;
+    this.isAttacking = false;
     this.status.clear();
-    this.hpBar?.destroy();
     this.telegraph?.destroy();
-    this.attackHitbox?.destroy();
+    this.telegraph = undefined;
+    if (this.attackHitbox?.body) {
+      (this.attackHitbox.body as Phaser.Physics.Arcade.Body).enable = false;
+    }
+    if (this.attackHitbox?.active) {
+      this.attackHitbox.setActive(false).setVisible(false);
+    }
     if (this.projectiles?.children) {
       this.projectiles.clear(true, true);
     }
+    this.hpBar?.clear();
+  }
+
+  public override destroy(fromScene?: boolean) {
+    this.shutdown();
+    this.hpBar?.destroy();
+    this.attackHitbox?.destroy();
     super.destroy(fromScene);
   }
 

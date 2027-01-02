@@ -2,7 +2,16 @@ import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import { DEFAULT_CLASS_ID, isPlayableClassId, PLAYABLE_CLASSES, type PlayableClassId } from '../data/classes';
 import type { AdvancedClassId } from '../data/classes';
-import { DEFAULT_MAP_ID, isMapId, MAPS, type MapDefinition, type MapId, type PortalDefinition } from '../data/maps';
+import {
+  DEFAULT_MAP_ID,
+  getSpawnFor,
+  isDungeonMap,
+  isMapId,
+  MAPS,
+  type MapDefinition,
+  type MapId,
+  type PortalDefinition
+} from '../data/maps';
 import { Boss } from '../entities/Boss';
 import { Monster } from '../entities/Monster';
 import { Player } from '../entities/Player';
@@ -16,6 +25,8 @@ import type { UIScene } from './UIScene';
 
 interface GameSceneData {
   mapId?: unknown;
+  spawnX?: number;
+  spawnY?: number;
   characterId?: unknown;
   hp?: number;
   mp?: number;
@@ -29,6 +40,10 @@ interface GameSceneData {
 interface PortalRuntime {
   definition: PortalDefinition;
   visual: Phaser.GameObjects.Container;
+  aura: Phaser.GameObjects.Arc;
+  ring: Phaser.GameObjects.Arc;
+  core: Phaser.GameObjects.Arc;
+  label: Phaser.GameObjects.Text;
   x: number;
   y: number;
 }
@@ -42,6 +57,8 @@ export class GameScene extends Phaser.Scene {
   private boss?: Boss;
   private currentMap!: MapDefinition;
   private currentCharacterId: PlayableClassId = DEFAULT_CLASS_ID;
+  private savedSpawnX?: number;
+  private savedSpawnY?: number;
   private savedHp?: number;
   private savedMp?: number;
   private savedLevel?: number;
@@ -52,11 +69,16 @@ export class GameScene extends Phaser.Scene {
   private loot?: LootSystem;
   private portalKey?: Phaser.Input.Keyboard.Key;
   private portalPrompt?: Phaser.GameObjects.Text;
+  private mapNameText?: Phaser.GameObjects.Text;
+  private floorBanner?: Phaser.GameObjects.Text;
   private portals: PortalRuntime[] = [];
   private activePortal?: PortalRuntime;
   private isChangingMap = false;
   private dungeonCleared = false;
   private autoLockEnabled = false;
+  private killCount = 0;
+  private totalMonsters = 0;
+  private unlockedPortalIds = new Set<string>();
 
   constructor() {
     super('GameScene');
@@ -65,6 +87,8 @@ export class GameScene extends Phaser.Scene {
   public init(data: GameSceneData = {}) {
     this.currentMap = MAPS[isMapId(data.mapId) ? data.mapId : DEFAULT_MAP_ID];
     this.currentCharacterId = isPlayableClassId(data.characterId) ? data.characterId : DEFAULT_CLASS_ID;
+    this.savedSpawnX = Number.isFinite(data.spawnX) ? data.spawnX : undefined;
+    this.savedSpawnY = Number.isFinite(data.spawnY) ? data.spawnY : undefined;
     this.savedHp = Number.isFinite(data.hp) ? data.hp : undefined;
     this.savedMp = Number.isFinite(data.mp) ? data.mp : undefined;
     this.savedLevel = Number.isFinite(data.level) ? data.level : undefined;
@@ -77,17 +101,20 @@ export class GameScene extends Phaser.Scene {
     this.isChangingMap = false;
     this.dungeonCleared = false;
     this.autoLockEnabled = false;
+    this.killCount = 0;
+    this.totalMonsters = 0;
+    this.unlockedPortalIds.clear();
   }
 
   public create() {
-    this.physics.world.setBounds(0, 0, CONSTANTS.WORLD_WIDTH, CONSTANTS.WORLD_HEIGHT);
+    this.physics.world.setBounds(0, 0, this.currentMap.width, this.currentMap.height);
     this.createBackground();
 
     this.solidPlatforms = this.physics.add.staticGroup();
     this.oneWayPlatforms = this.physics.add.staticGroup();
     this.createMapPlatforms();
 
-    const { x, y } = this.currentMap.playerSpawn;
+    const { x, y } = getSpawnFor(this.currentMap, this.savedSpawnX, this.savedSpawnY);
     this.player = new Player(this, x, y, PLAYABLE_CLASSES[this.currentCharacterId]);
     if (this.savedLevel !== undefined && this.savedExp !== undefined) {
       this.player.setProgressionState(this.savedLevel, this.savedExp);
@@ -126,10 +153,11 @@ export class GameScene extends Phaser.Scene {
     this.createPhysics();
 
     const cam = this.cameras.main;
-    cam.setBounds(0, 0, CONSTANTS.WORLD_WIDTH, CONSTANTS.WORLD_HEIGHT);
+    cam.setBounds(0, 0, this.currentMap.width, this.currentMap.height);
     cam.startFollow(this.player, true, 0.1, 0.1);
 
     this.createMapHud();
+    this.createFloorBanner();
     this.portalKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.F);
     this.input.keyboard?.on('keydown-R', this.handleRestartKey, this);
     this.input.on('pointerdown', this.handlePointerDown, this);
@@ -168,7 +196,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   public returnToSafeZone() {
-    this.changeMap(DEFAULT_MAP_ID);
+    this.resumeGame();
+    this.changeMap(DEFAULT_MAP_ID, { x: 1090, y: 1090 });
   }
 
   /** 套用 UI 確認的進階職業，並確保後續換圖沿用新職業。 */
@@ -190,6 +219,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   public update(time: number, delta: number) {
+    if (this.isChangingMap) return;
     if (this.updatePortalInteraction()) return;
     this.player.update(time, delta);
     this.loot?.update();
@@ -258,17 +288,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createBackground() {
-    const palette = this.currentMap.id === 'safe-zone'
-      ? { sky: this.currentMap.backgroundColor, far: 0x31566e, mid: 0x274b55, near: 0x23443d, accent: 0xf6c66b }
-      : this.currentMap.id === 'training-ground'
-        ? { sky: this.currentMap.backgroundColor, far: 0x303d59, mid: 0x26384a, near: 0x293b35, accent: 0x91c66c }
-        : { sky: this.currentMap.backgroundColor, far: 0x493456, mid: 0x30233e, near: 0x201a30, accent: 0x9d82df };
+    const isDungeon = isDungeonMap(this.currentMap);
+    const mapWidth = this.currentMap.width;
+    const mapHeight = this.currentMap.height;
+    const accent = this.currentMap.accentColor ?? (isDungeon ? 0x9d82df : 0xf6c66b);
+    const palette = this.currentMap.theme === 'safe'
+      ? { sky: this.currentMap.backgroundColor, far: 0x31566e, mid: 0x274b55, near: 0x23443d, accent }
+      : this.currentMap.theme === 'field'
+        ? { sky: this.currentMap.backgroundColor, far: 0x303d59, mid: 0x26384a, near: 0x293b35, accent }
+        : { sky: this.currentMap.backgroundColor, far: 0x493456, mid: 0x30233e, near: 0x201a30, accent };
 
     const sky = this.add.graphics().setScrollFactor(0).setDepth(-100);
     sky.fillStyle(palette.sky, 1);
     sky.fillRect(0, 0, CONSTANTS.GAME_WIDTH, CONSTANTS.GAME_HEIGHT);
-    sky.fillStyle(palette.accent, this.currentMap.id === 'dungeon' ? 0.32 : 0.8);
-    sky.fillCircle(this.currentMap.id === 'dungeon' ? 660 : 680, 112, this.currentMap.id === 'dungeon' ? 42 : 32);
+    sky.fillStyle(palette.accent, isDungeon ? 0.32 : 0.8);
+    sky.fillCircle(isDungeon ? 660 : 680, 112, isDungeon ? 42 : 32);
     sky.fillStyle(0xffffff, 0.3);
     for (let index = 0; index < 24; index++) {
       const x = (index * 137 + 41) % CONSTANTS.GAME_WIDTH;
@@ -278,7 +312,7 @@ export class GameScene extends Phaser.Scene {
 
     const farLayer = this.add.graphics().setScrollFactor(0.16, 0.3).setDepth(-90);
     farLayer.fillStyle(palette.far, 0.88);
-    for (let x = -120; x < CONSTANTS.WORLD_WIDTH + 180; x += 300) {
+    for (let x = -120; x < mapWidth + 180; x += 300) {
       const peak = 310 + ((x / 60) % 4) * 24;
       farLayer.fillTriangle(x, 610, x + 150, peak, x + 310, 610);
       farLayer.fillStyle(palette.sky, 0.5);
@@ -288,16 +322,16 @@ export class GameScene extends Phaser.Scene {
 
     const middleLayer = this.add.graphics().setScrollFactor(0.38, 0.58).setDepth(-80);
     middleLayer.fillStyle(palette.mid, 0.9);
-    for (let x = 0; x < CONSTANTS.WORLD_WIDTH; x += 260) {
+    for (let x = 0; x < mapWidth; x += 260) {
       const baseY = 616 - ((x / 260) % 3) * 22;
-      if (this.currentMap.id === 'safe-zone') {
+      if (this.currentMap.theme === 'safe') {
         middleLayer.fillRect(x + 28, baseY - 112, 116, 112);
         middleLayer.fillTriangle(x + 16, baseY - 112, x + 86, baseY - 170, x + 156, baseY - 112);
         middleLayer.fillRect(x + 67, baseY - 72, 14, 30);
         middleLayer.fillRect(x + 105, baseY - 72, 14, 30);
       } else {
         middleLayer.fillTriangle(x, baseY, x + 130, baseY - 138, x + 260, baseY);
-        if (this.currentMap.id === 'dungeon') {
+        if (isDungeon) {
           middleLayer.fillStyle(palette.accent, 0.35);
           middleLayer.fillTriangle(x + 120, baseY - 12, x + 144, baseY - 82, x + 168, baseY - 12);
           middleLayer.fillStyle(palette.mid, 0.9);
@@ -307,26 +341,26 @@ export class GameScene extends Phaser.Scene {
 
     const nearLayer = this.add.graphics().setScrollFactor(0.68, 0.8).setDepth(-70);
     nearLayer.fillStyle(palette.near, 0.76);
-    for (let x = 0; x < CONSTANTS.WORLD_WIDTH; x += 180) {
-      const hillY = 650 + ((x / 180) % 3) * 18;
+    for (let x = 0; x < mapWidth; x += 180) {
+      const hillY = mapHeight - 150 + ((x / 180) % 3) * 18;
       nearLayer.fillEllipse(x + 70, hillY, 230, 120);
-      if (this.currentMap.id === 'safe-zone') {
+      if (this.currentMap.theme === 'safe') {
         nearLayer.fillRect(x + 48, hillY - 108, 16, 90);
         nearLayer.fillCircle(x + 56, hillY - 124, 40);
       }
     }
 
     const groundDetails = this.add.graphics().setDepth(-1);
-    for (let x = 24; x < CONSTANTS.WORLD_WIDTH; x += 92) {
+    for (let x = 24; x < mapWidth; x += 92) {
       const variation = (x * 17) % 23;
-      const y = CONSTANTS.WORLD_HEIGHT - 74 + variation;
-      if (this.currentMap.id === 'dungeon') {
+      const y = mapHeight - 74 + variation;
+      if (isDungeon) {
         groundDetails.fillStyle(palette.accent, 0.58);
         groundDetails.fillTriangle(x, y + 20, x + 10, y - 20, x + 20, y + 20);
         groundDetails.fillStyle(0x141322, 0.8);
         groundDetails.fillCircle(x + 44, y + 8, 11 + (x % 5));
       } else {
-        groundDetails.fillStyle(this.currentMap.id === 'safe-zone' ? 0x75ad65 : 0x769451, 0.78);
+        groundDetails.fillStyle(this.currentMap.theme === 'safe' ? 0x75ad65 : 0x769451, 0.78);
         groundDetails.fillTriangle(x, y + 16, x + 8, y - 10, x + 14, y + 16);
         groundDetails.fillTriangle(x + 9, y + 16, x + 20, y - 5, x + 24, y + 16);
         groundDetails.fillStyle(0x788078, 0.9);
@@ -334,16 +368,38 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    // 動漫地下城裝飾（僅繪製，無物理體）：石柱、懸掛鎖鏈與發光水晶
+    if (isDungeon) {
+      for (let x = 220; x < mapWidth - 160; x += 420) {
+        groundDetails.fillStyle(0x1b1124, 0.65);
+        groundDetails.fillRect(x - 16, 0, 32, mapHeight - 64);
+        groundDetails.fillStyle(palette.accent, 0.14);
+        groundDetails.fillRect(x - 4, 0, 8, mapHeight - 64);
+      }
+      for (let x = 140; x < mapWidth - 120; x += 310) {
+        const chainLen = 140 + ((x * 13) % 160);
+        groundDetails.fillStyle(0x7f7890, 0.45);
+        for (let cy = 0; cy < chainLen; cy += 18) {
+          groundDetails.fillRect(x, cy, 3, 10);
+        }
+        groundDetails.fillStyle(palette.accent, 0.85);
+        groundDetails.fillTriangle(x - 8, chainLen + 14, x + 1, chainLen, x + 10, chainLen + 14);
+        groundDetails.fillTriangle(x - 8, chainLen + 14, x + 1, chainLen + 30, x + 10, chainLen + 14);
+        groundDetails.fillStyle(palette.accent, 0.18);
+        groundDetails.fillCircle(x + 1, chainLen + 14, 26);
+      }
+    }
+
     // Safe-zone street lamps and dungeon torches are drawn scenery only (no Arcade bodies).
-    for (let x = 250; x < CONSTANTS.WORLD_WIDTH - 100; x += this.currentMap.id === 'safe-zone' ? 430 : 520) {
-      const lampY = CONSTANTS.WORLD_HEIGHT - 82;
-      groundDetails.fillStyle(this.currentMap.id === 'dungeon' ? 0x55415d : 0x52616b, 1);
+    for (let x = 250; x < mapWidth - 100; x += this.currentMap.theme === 'safe' ? 430 : 520) {
+      const lampY = mapHeight - 82;
+      groundDetails.fillStyle(isDungeon ? 0x55415d : 0x52616b, 1);
       groundDetails.fillRect(x, lampY - 82, 8, 82);
       groundDetails.fillStyle(palette.accent, 0.96);
       groundDetails.fillCircle(x + 4, lampY - 88, 13);
       groundDetails.fillStyle(palette.accent, 0.13);
       groundDetails.fillCircle(x + 4, lampY - 88, 34);
-      if (this.currentMap.id === 'safe-zone') {
+      if (this.currentMap.theme === 'safe') {
         groundDetails.fillStyle(0x8b6b49, 1);
         groundDetails.fillRect(x - 18, lampY - 6, 44, 10);
         groundDetails.fillStyle(0x64a85b, 1);
@@ -373,7 +429,7 @@ export class GameScene extends Phaser.Scene {
     const textureKey = `platform_${this.currentMap.id}_${width}_${height}_${isOneWay ? 'oneway' : 'solid'}`;
     if (this.textures.exists(textureKey)) return textureKey;
     const graphics = this.make.graphics({ x: 0, y: 0 });
-    const dungeon = this.currentMap.id === 'dungeon';
+    const dungeon = isDungeonMap(this.currentMap);
     const baseColor = dungeon ? 0x403349 : isOneWay ? 0x87512d : 0x385b42;
     const tileColor = dungeon ? 0x51415b : isOneWay ? 0xa86b3b : 0x49724b;
     graphics.fillStyle(baseColor, 1);
@@ -397,8 +453,12 @@ export class GameScene extends Phaser.Scene {
 
   private createMonsters() {
     if (!this.monsters) return;
+    this.totalMonsters = this.currentMap.monsterSpawns.length;
     this.currentMap.monsterSpawns.forEach((spawn) => {
-      const monster = new Monster(this, spawn.x, spawn.y, spawn.patrol);
+      const monster = new Monster(this, spawn.x, spawn.y, spawn.patrol, 30, {
+        respawn: this.currentMap.monsterRespawn,
+        elite: spawn.elite
+      });
       this.monsters!.add(monster);
       monster.on('defeated', this.handleMonsterDefeated, this);
       // 加入群組會套用群組預設值：此處重設既有的物理屬性。
@@ -420,39 +480,101 @@ export class GameScene extends Phaser.Scene {
     this.boss.on('defeated', this.handleBossDefeated, this);
   }
 
+  private isPortalUnlocked(definition: PortalDefinition): boolean {
+    if (!definition.requires) return true;
+    if (definition.requires.mode === 'all') {
+      return this.totalMonsters === 0 || this.killCount >= this.totalMonsters;
+    }
+    return this.killCount >= definition.requires.count;
+  }
+
+  private getLockText(definition: PortalDefinition): string {
+    if (!definition.requires) return '';
+    if (definition.requires.mode === 'all') {
+      return `需清除全部怪物 ${this.killCount}/${this.totalMonsters}`;
+    }
+    return `需擊殺 ${this.killCount}/${definition.requires.count} 隻`;
+  }
+
   private createPortals() {
     this.currentMap.portals.forEach((definition) => {
-      const aura = this.add.circle(definition.x, definition.y - 35, 48, 0x6c5ce7, 0.25);
-      const ring = this.add.circle(definition.x, definition.y - 35, 35, 0xa29bfe, 0.7);
-      ring.setStrokeStyle(4, 0xffffff, 0.9);
-      const core = this.add.circle(definition.x, definition.y - 35, 18, 0x74b9ff, 0.8);
-      const title = createGameText(this, definition.x, definition.y - 105, '傳送門', {
-        fontSize: '18px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
-        padding: { x: 5, y: 7 }
-      }).setOrigin(0.5);
-      const label = createGameText(this, definition.x, definition.y - 80, `${definition.label}\n按 F`, {
-        fontSize: '13px', color: '#e8daef', backgroundColor: '#000000aa', align: 'center',
-        padding: { x: 7, y: 6 }, lineSpacing: 3, wordWrap: { width: 180 }
+      const unlocked = this.isPortalUnlocked(definition);
+      if (unlocked) this.unlockedPortalIds.add(definition.id);
+
+      const aura = this.add.circle(definition.x, definition.y - 35, 48, unlocked ? 0x6c5ce7 : 0x555566, 0.25);
+      const ring = this.add.circle(definition.x, definition.y - 35, 35, unlocked ? 0xa29bfe : 0x6c6c7a, 0.7);
+      ring.setStrokeStyle(4, unlocked ? 0xffffff : 0xaaaaaa, 0.9);
+      const core = this.add.circle(definition.x, definition.y - 35, 18, unlocked ? 0x74b9ff : 0x444452, 0.8);
+      const labelLines = unlocked ? [definition.label] : [definition.label, '（未解鎖）'];
+      const label = createGameText(this, definition.x, definition.y - 170, labelLines, {
+        fontSize: '13px', color: unlocked ? '#e8daef' : '#f5b041', backgroundColor: '#000000aa', align: 'center',
+        padding: { x: 7, y: 6 }, lineSpacing: 3, wordWrap: { width: 160 }
       }).setOrigin(0.5);
       label.setX(Phaser.Math.Clamp(
         definition.x,
         label.width / 2 + 8,
-        CONSTANTS.WORLD_WIDTH - label.width / 2 - 8
+        this.currentMap.width - label.width / 2 - 8
       ));
-      const visual = this.add.container(0, 0, [aura, ring, core, title, label]).setDepth(80);
+      const visual = this.add.container(0, 0, [aura, ring, core, label]).setDepth(80);
       this.tweens.add({ targets: [aura, core], alpha: { from: 0.22, to: 0.8 }, scale: { from: 0.88, to: 1.12 }, duration: 720, yoyo: true, repeat: -1 });
-      this.portals.push({ definition, visual, x: definition.x, y: definition.y - 35 });
+      this.portals.push({ definition, visual, aura, ring, core, label, x: definition.x, y: definition.y - 35 });
+    });
+  }
+
+  private refreshPortalStates() {
+    this.portals.forEach((portal) => {
+      const unlocked = this.isPortalUnlocked(portal.definition);
+      const wasUnlocked = this.unlockedPortalIds.has(portal.definition.id);
+      if (unlocked && !wasUnlocked) {
+        this.unlockedPortalIds.add(portal.definition.id);
+        portal.aura.setFillStyle(0x6c5ce7, 0.25);
+        portal.ring.setFillStyle(0xa29bfe, 0.7).setStrokeStyle(4, 0xffffff, 0.9);
+        portal.core.setFillStyle(0x74b9ff, 0.8);
+        portal.label.setText([portal.definition.label]).setColor('#e8daef');
+        this.player.emit('item-message', `傳送門已開啟：${portal.definition.label}`);
+      }
+      if (this.activePortal === portal && this.portalPrompt) {
+        this.updatePortalPromptText(portal);
+      }
     });
   }
 
   private createMapHud() {
-    const mapName = createGameText(this, 16, 280, `地圖：${this.currentMap.name}｜${this.player.getCharacter().name}`, {
+    this.mapNameText = createGameText(this, 16, 280, `地圖：${this.currentMap.name}｜${this.player.getCharacter().name}`, {
       fontSize: '16px', color: '#f1c40f', backgroundColor: '#000000aa', padding: { x: 8, y: 5 }
     }).setScrollFactor(0).setDepth(1000);
-    mapName.setDepth(1000);
-    this.portalPrompt = createGameText(this, CONSTANTS.GAME_WIDTH / 2, CONSTANTS.GAME_HEIGHT - 42, '', {
-      fontSize: '18px', color: '#ffffff', backgroundColor: '#000000cc', padding: { x: 12, y: 8 }
+    this.portalPrompt = createGameText(this, 290, 486, '', {
+      fontSize: '16px', color: '#ffffff', backgroundColor: '#000000cc', align: 'center',
+      padding: { x: 10, y: 7 }, wordWrap: { width: 420 }
     }).setOrigin(0.5).setScrollFactor(0).setDepth(1000).setVisible(false);
+  }
+
+  private createFloorBanner() {
+    if (!this.currentMap.floorLabel) return;
+    this.floorBanner = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 92, this.currentMap.floorLabel, {
+      fontSize: '26px', color: '#f5eef8', fontStyle: 'bold', stroke: '#1a0e24', strokeThickness: 5,
+      padding: { x: 14, y: 8 }
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(1002).setAlpha(0);
+    this.tweens.add({
+      targets: this.floorBanner,
+      alpha: 1,
+      duration: 380,
+      hold: 1600,
+      yoyo: true,
+      onComplete: () => {
+        this.floorBanner?.destroy();
+        this.floorBanner = undefined;
+      }
+    });
+  }
+
+  private updatePortalPromptText(portal: PortalRuntime) {
+    if (!this.portalPrompt) return;
+    const unlocked = this.isPortalUnlocked(portal.definition);
+    const lines = unlocked
+      ? [`按 F：前往 ${portal.definition.label}`]
+      : [portal.definition.label, this.getLockText(portal.definition)];
+    this.portalPrompt.setText(lines).setColor(unlocked ? '#ffffff' : '#f5b041').setVisible(true);
   }
 
   private updatePortalInteraction(): boolean {
@@ -465,7 +587,12 @@ export class GameScene extends Phaser.Scene {
     if (!this.activePortal) return false;
     const portalKeyJustDown = Boolean(this.portalKey && Phaser.Input.Keyboard.JustDown(this.portalKey));
     if (portalKeyJustDown) {
-      this.changeMap(this.activePortal.definition.targetMapId);
+      if (!this.isPortalUnlocked(this.activePortal.definition)) {
+        this.updatePortalPromptText(this.activePortal);
+        this.player.emit('item-message', this.getLockText(this.activePortal.definition));
+        return false;
+      }
+      this.changeMap(this.activePortal.definition.targetMapId, this.activePortal.definition.targetSpawn);
       return true;
     }
     return false;
@@ -475,16 +602,24 @@ export class GameScene extends Phaser.Scene {
     if (this.activePortal === portal) return;
     this.activePortal = portal;
     if (!this.portalPrompt) return;
-    if (portal) this.portalPrompt.setText(`按 F：${portal.definition.label}`).setVisible(true);
+    if (portal) this.updatePortalPromptText(portal);
     else this.portalPrompt.setVisible(false);
   }
 
-  private changeMap(targetMapId: MapId) {
-    if (this.isChangingMap || this.player.getIsDead()) return;
-    this.setAutoLockEnabled(false);
+  private beginTransition() {
     this.isChangingMap = true;
+    this.setAutoLockEnabled(false);
+    this.activePortal = undefined;
+    this.portalPrompt?.setVisible(false);
+  }
+
+  private changeMap(targetMapId: MapId, spawn?: { x: number; y: number }) {
+    if (this.isChangingMap || this.player.getIsDead()) return;
+    this.beginTransition();
     this.scene.restart({
       mapId: targetMapId,
+      spawnX: spawn?.x,
+      spawnY: spawn?.y,
       characterId: this.currentCharacterId,
       hp: this.player.getHp(),
       mp: this.player.getMp(),
@@ -540,13 +675,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleMonsterDefeated(expReward: number, x: number, y: number) {
+    if (this.isChangingMap) return;
+    this.killCount++;
     this.player.gainExp(expReward);
     this.showExpGain(x, y, expReward);
     this.loot?.spawnFromTable('monster', x, y);
+    this.refreshPortalStates();
   }
 
   private handleBossDefeated(expReward: number, x: number, y: number) {
-    if (this.dungeonCleared) return;
+    if (this.isChangingMap || this.dungeonCleared) return;
     this.dungeonCleared = true;
     this.setAutoLockEnabled(false);
     this.player.gainExp(expReward);
@@ -575,9 +713,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private cleanup() {
+    this.isChangingMap = true;
     this.autoLockEnabled = false;
+    this.setAutoLockEnabled(false);
+
     this.player?.off('died', this.handlePlayerDied, this);
-    // 先安全銷毀投射物、刀光特效、讀條與狀態效果（scene.restart() 前必須清除）
+    // 先安全銷毀投射物、刀光特效、讀條、召喚物與狀態效果（scene.restart() 前必須清除）
     this.player?.shutdownCombat?.();
 
     if (this.monsters?.children?.entries) {
@@ -588,9 +729,11 @@ export class GameScene extends Phaser.Scene {
     }
     this.monsters = undefined;
 
+    this.boss?.shutdown?.();
     this.boss?.off('defeated', this.handleBossDefeated, this);
     if (this.bosses?.children?.entries) {
       [...this.bosses.getChildren()].forEach((boss) => {
+        (boss as Boss).shutdown?.();
         (boss as Boss).off('defeated', this.handleBossDefeated, this);
       });
       this.bosses.clear(true, true);
@@ -601,11 +744,36 @@ export class GameScene extends Phaser.Scene {
     this.loot?.destroy();
     this.loot = undefined;
 
-    this.input.keyboard?.off('keydown-R', this.handleRestartKey, this);
-    this.input.off('pointerdown', this.handlePointerDown, this);
-    this.portalKey = undefined;
-    this.portalPrompt = undefined;
+    this.portals.forEach((portal) => {
+      this.tweens?.killTweensOf(portal.visual.list);
+      portal.visual?.destroy(true);
+    });
     this.portals = [];
     this.activePortal = undefined;
+
+    this.portalPrompt?.destroy();
+    this.portalPrompt = undefined;
+    this.mapNameText?.destroy();
+    this.mapNameText = undefined;
+    this.floorBanner?.destroy();
+    this.floorBanner = undefined;
+
+    this.input.keyboard?.off('keydown-R', this.handleRestartKey, this);
+    this.input.off('pointerdown', this.handlePointerDown, this);
+    if (this.portalKey) {
+      this.input.keyboard?.removeKey(this.portalKey, true);
+      this.portalKey = undefined;
+    }
+
+    this.tweens?.killAll();
+    this.time?.removeAllEvents();
+
+    this.events.off('dungeon-cleared');
+    this.events.off('auto-lock-changed');
+
+    this.killCount = 0;
+    this.totalMonsters = 0;
+    this.dungeonCleared = false;
+    this.unlockedPortalIds.clear();
   }
 }
