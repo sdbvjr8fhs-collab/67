@@ -291,7 +291,9 @@ export class GameScene extends Phaser.Scene {
     const portal = this.portals.find((candidate) => Math.abs(this.player.x - candidate.x) <= 58 && Math.abs(this.player.y - candidate.y) <= 90);
     this.setActivePortal(portal);
     if (!this.activePortal) return false;
-    const pressed = Boolean(this.portalKey && Phaser.Input.Keyboard.JustDown(this.portalKey)) || Boolean(this.upKey && Phaser.Input.Keyboard.JustDown(this.upKey));
+    const portalKeyJustDown = Boolean(this.portalKey && Phaser.Input.Keyboard.JustDown(this.portalKey));
+    const upKeyJustDown = Boolean(this.upKey && Phaser.Input.Keyboard.JustDown(this.upKey));
+    const pressed = portalKeyJustDown || upKeyJustDown;
     if (pressed) {
       this.changeMap(this.activePortal.definition.targetMapId);
       return true;

@@ -226,9 +226,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
-    const attackPressed =
-      Phaser.Input.Keyboard.JustDown(this.keyZ) ||
-      Phaser.Input.Keyboard.JustDown(this.keyCtrl);
+    const zJustDown = Phaser.Input.Keyboard.JustDown(this.keyZ);
+    const ctrlJustDown = Phaser.Input.Keyboard.JustDown(this.keyCtrl);
+    const attackPressed = zJustDown || ctrlJustDown;
     if (attackPressed && !this.attackCooldown && this.canStartCombatAction()) {
       this.performAttack();
     }
