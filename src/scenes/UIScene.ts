@@ -98,8 +98,8 @@ export class UIScene extends Phaser.Scene {
   private skillPanel?: Phaser.GameObjects.Container;
   private skillPanelStatus?: Phaser.GameObjects.Text;
   private skillPanelLearnButton?: Phaser.GameObjects.Container;
-  private autoHuntButton?: Phaser.GameObjects.Container;
-  private autoHuntEnabled = false;
+  private autoLockButton?: Phaser.GameObjects.Container;
+  private autoLockEnabled = false;
 
   constructor() {
     super('UIScene');
@@ -129,7 +129,7 @@ export class UIScene extends Phaser.Scene {
     this.shopPanelOpen = false;
     this.shopItemCounts = {};
     this.shopGoldText = undefined;
-    this.autoHuntEnabled = false;
+    this.autoLockEnabled = false;
     this.skillPanel = undefined;
     this.skillPanelStatus = undefined;
     this.skillPanelLearnButton = undefined;
@@ -148,30 +148,34 @@ export class UIScene extends Phaser.Scene {
     this.updateSkillHud();
     this.refreshSkillPanel();
     this.updateCombatStatusHud();
-    this.updateAutoHuntButton();
+    this.updateAutoLockButton();
   }
 
-  private toggleAutoHunt() {
+  private toggleAutoLock() {
     if (this.isPauseMenuOpen || this.inventoryPanelOpen || this.shopPanelOpen || this.gameOverMenu || this.clearMenu) return;
-    this.gameScene?.setAutoHuntEnabled(!this.gameScene.getAutoHuntEnabled());
-    this.updateAutoHuntButton();
+    this.gameScene?.setAutoLockEnabled(!this.gameScene.getAutoLockEnabled());
+    this.updateAutoLockButton();
   }
 
-  private updateAutoHuntButton() {
-    this.autoHuntEnabled = this.gameScene?.getAutoHuntEnabled() ?? false;
-    const label = this.autoHuntEnabled ? '自動尋敵：開' : '自動尋敵：關';
-    const text = this.autoHuntButton?.list[1] as Phaser.GameObjects.Text | undefined;
+  private updateAutoLockButton() {
+    this.autoLockEnabled = this.gameScene?.getAutoLockEnabled() ?? false;
+    const label = this.autoLockEnabled ? '自動鎖敵：開' : '自動鎖敵：關';
+    const text = this.autoLockButton?.list[1] as Phaser.GameObjects.Text | undefined;
     text?.setText(label);
-    const background = this.autoHuntButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
-    background?.setFillStyle(this.autoHuntEnabled ? 0x117864 : 0x2c3e50);
+    const background = this.autoLockButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+    background?.setFillStyle(this.autoLockEnabled ? 0x117864 : 0x2c3e50);
   }
 
-  private handleAutoHuntChanged(enabled: boolean) {
-    this.autoHuntEnabled = enabled;
-    const text = this.autoHuntButton?.list[1] as Phaser.GameObjects.Text | undefined;
-    const background = this.autoHuntButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
-    text?.setText(enabled ? '自動尋敵：開' : '自動尋敵：關');
+  private handleAutoLockChanged(enabled: boolean) {
+    this.autoLockEnabled = enabled;
+    const text = this.autoLockButton?.list[1] as Phaser.GameObjects.Text | undefined;
+    const background = this.autoLockButton?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+    text?.setText(enabled ? '自動鎖敵：開' : '自動鎖敵：關');
     background?.setFillStyle(enabled ? 0x117864 : 0x2c3e50);
+  }
+
+  public isPointerOverAutoLockButton(pointer: Phaser.Input.Pointer): boolean {
+    return this.autoLockButton?.getBounds().contains(pointer.x, pointer.y) ?? false;
   }
 
   public isPointerOverTooltip(pointer: Phaser.Input.Pointer): boolean {
@@ -229,10 +233,10 @@ export class UIScene extends Phaser.Scene {
     this.player.getInventory().on('changed', this.updateInventoryHud, this);
     this.gameScene.events.on('player-died', this.showGameOver, this);
     this.gameScene.events.on('dungeon-cleared', this.showDungeonClear, this);
-    this.gameScene.events.on('auto-hunt-changed', this.handleAutoHuntChanged, this);
+    this.gameScene.events.on('auto-lock-changed', this.handleAutoLockChanged, this);
     this.gameScene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.hideTooltip, this);
     this.updateHud();
-    this.updateAutoHuntButton();
+    this.updateAutoLockButton();
     this.scene.bringToTop();
   }
 
@@ -268,11 +272,11 @@ export class UIScene extends Phaser.Scene {
     pauseButton.setScrollFactor(0);
     pauseButton.setDepth(1001);
 
-    this.autoHuntButton = this.addUiButton(
+    this.autoLockButton = this.addUiButton(
       CONSTANTS.GAME_WIDTH - 228,
       34,
-      '自動尋敵：關',
-      () => this.toggleAutoHunt(),
+      '自動鎖敵：關',
+      () => this.toggleAutoLock(),
       140,
       { fontSize: '14px', padding: { x: 4, y: 6 } },
       42
@@ -423,7 +427,7 @@ export class UIScene extends Phaser.Scene {
     });
     this.updateSkillHud();
     this.updateCombatStatusHud();
-    this.updateAutoHuntButton();
+    this.updateAutoLockButton();
   }
 
   private updateSkillHud() {
@@ -1329,7 +1333,7 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu = undefined;
     this.advancementMenu = undefined;
     this.advancementButton = undefined;
-    this.autoHuntButton = undefined;
+    this.autoLockButton = undefined;
     this.isPauseMenuOpen = false;
   }
 
@@ -1342,7 +1346,7 @@ export class UIScene extends Phaser.Scene {
     this.player?.getInventory?.().off('changed', this.updateInventoryHud, this);
     this.gameScene?.events.off('player-died', this.showGameOver, this);
     this.gameScene?.events.off('dungeon-cleared', this.showDungeonClear, this);
-    this.gameScene?.events.off('auto-hunt-changed', this.handleAutoHuntChanged, this);
+    this.gameScene?.events.off('auto-lock-changed', this.handleAutoLockChanged, this);
   }
 
   private clearLevelUpFeedback() {

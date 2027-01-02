@@ -54,6 +54,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private keyTwo!: Phaser.Input.Keyboard.Key;
   private keyThree!: Phaser.Input.Keyboard.Key;
   private keyFour!: Phaser.Input.Keyboard.Key;
+  private getCombatTargets: () => CombatTarget[] = () => [];
+  private isAutoLockEnabled: () => boolean = () => false;
 
   private canDoubleJump = false;
   private isDroppingThrough = false;
@@ -65,7 +67,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private isDoubleJumpTinted = false;
   private isRolling = false;
   private rollCooldownRemaining = 0;
-  private autoHuntDirection = 0;
   private aimOverride?: { x: number; y: number };
   private healthPotionCooldownRemaining = 0;
   private manaPotionCooldownRemaining = 0;
@@ -151,8 +152,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
    * 由 GameScene 在建立完怪物後呼叫，提供可攻擊目標與實心平台（投射物撞牆用）。
    * 重複呼叫會先安全銷毀舊的戰鬥控制器。
    */
-  public setCombatContext(getTargets: () => CombatTarget[], solidPlatforms?: Phaser.Physics.Arcade.StaticGroup) {
+  public setCombatContext(
+    getTargets: () => CombatTarget[],
+    solidPlatforms?: Phaser.Physics.Arcade.StaticGroup,
+    isAutoLockEnabled: () => boolean = () => false
+  ) {
     this.combat?.shutdown();
+    this.getCombatTargets = getTargets;
+    this.isAutoLockEnabled = isAutoLockEnabled;
     this.combat = new ClassCombat(this.scene, this, this.classDef, getTargets, () => this.getAim(), solidPlatforms);
   }
 
@@ -314,10 +321,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.setVelocityX(speed);
       this.facingRight = true;
       this.setFlipX(false);
-    } else if (this.autoHuntDirection !== 0) {
-      this.setVelocityX(this.autoHuntDirection * speed);
-      this.facingRight = this.autoHuntDirection > 0;
-      this.setFlipX(!this.facingRight);
     } else {
       this.setVelocityX(0);
     }
@@ -396,32 +399,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     return this.useSkill(slot);
   }
 
-  /** 自動尋敵朝指定目標施放普攻，不修改玩家滑鼠瞄準狀態。 */
-  public triggerAttackAt(x: number, y: number): boolean {
-    if (this.isDead || this.isRolling || this.hurtTimer > 0 || this.status.isStunned()) return false;
-    this.aimOverride = { x, y };
-    try {
-      return this.useSkill('basic');
-    } finally {
-      this.aimOverride = undefined;
-    }
-  }
-
   public triggerRoll(): boolean {
     if (this.isDead || this.isRolling || this.rollCooldownRemaining > 0 || this.hurtTimer > 0 || this.getIsCasting() || this.status.isStunned()) {
       return false;
     }
     this.performRoll();
     return true;
-  }
-
-  public setAutoHuntDirection(direction: number) {
-    this.autoHuntDirection = Phaser.Math.Clamp(Math.sign(direction), -1, 1);
-  }
-
-  public hasManualMovementInput(): boolean {
-    return this.cursors.left.isDown || this.cursors.right.isDown || this.cursors.up.isDown || this.cursors.down.isDown ||
-      this.keyA.isDown || this.keyD.isDown || this.keyW.isDown || this.keyS.isDown || this.keySpace.isDown;
   }
 
   public getRollCooldownRemaining(): number {
@@ -460,8 +443,45 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.emit('item-message', `MP 不足（${skill.name} 需要 ${skill.mpCost}）`);
       return false;
     }
-    this.faceAim();
-    return this.combat.tryUse(slot);
+    const autoLockEnabled = this.isAutoLockEnabled();
+    const target = autoLockEnabled ? this.findAutoLockTarget(slot) : undefined;
+    this.aimOverride = target
+      ? { x: target.x, y: target.y }
+      : autoLockEnabled
+        ? { x: this.x + (this.facingRight ? 200 : -200), y: this.y }
+        : undefined;
+    try {
+      const aim = this.getAim();
+      this.faceAim();
+      // ClassCombat captures aim when a cast begins, preserving this key press's lock target.
+      return this.combat.tryUse(slot, aim);
+    } finally {
+      this.aimOverride = undefined;
+    }
+  }
+
+  /** Choose the nearest living, visible target reachable by this manually triggered action. */
+  private findAutoLockTarget(slot: SkillSlot): CombatTarget | undefined {
+    const skill = getSkill(this.classDef, slot);
+    const maxRange = skill.actions.reduce((range, action) => {
+      if (action.kind === 'arc' || action.kind === 'projectile') return Math.max(range, action.range);
+      if (action.maxDistance > 0) return Math.max(range, action.maxDistance + action.radius);
+      return range;
+    }, 0);
+    if (maxRange <= 0) return undefined;
+
+    let nearest: CombatTarget | undefined;
+    let nearestDistance = maxRange;
+    this.getCombatTargets().forEach((target) => {
+      const body = target.body as Phaser.Physics.Arcade.Body | null;
+      if (!target.active || !target.visible || !target.getIsAlive() || !body?.enable) return;
+      const distance = Phaser.Math.Distance.Between(this.x, this.y, target.x, target.y);
+      if (distance <= nearestDistance) {
+        nearest = target;
+        nearestDistance = distance;
+      }
+    });
+    return nearest;
   }
 
   // ── CombatOwner 介面 ────────────────────────────────
@@ -948,7 +968,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
    */
   public shutdownCombat() {
     this.stateVersion++;
-    this.autoHuntDirection = 0;
     this.aimOverride = undefined;
     this.combat?.shutdown();
     this.combat = undefined;

@@ -55,7 +55,7 @@ export class GameScene extends Phaser.Scene {
   private activePortal?: PortalRuntime;
   private isChangingMap = false;
   private dungeonCleared = false;
-  private autoHuntEnabled = false;
+  private autoLockEnabled = false;
 
   constructor() {
     super('GameScene');
@@ -75,7 +75,7 @@ export class GameScene extends Phaser.Scene {
     this.activePortal = undefined;
     this.isChangingMap = false;
     this.dungeonCleared = false;
-    this.autoHuntEnabled = false;
+    this.autoLockEnabled = false;
   }
 
   public create() {
@@ -105,7 +105,11 @@ export class GameScene extends Phaser.Scene {
     this.bosses = this.physics.add.group({ runChildUpdate: false });
     this.createMonsters();
     this.createBoss();
-    this.player.setCombatContext(() => this.getCombatTargets(), this.solidPlatforms);
+    this.player.setCombatContext(
+      () => this.getCombatTargets(),
+      this.solidPlatforms,
+      () => this.autoLockEnabled
+    );
     this.createPortals();
     this.createPhysics();
 
@@ -164,51 +168,20 @@ export class GameScene extends Phaser.Scene {
 
   public update(time: number, delta: number) {
     if (this.updatePortalInteraction()) return;
-    this.updateAutoHunt();
     this.player.update(time, delta);
     this.loot?.update();
     this.boss?.update(time, delta, this.player);
   }
 
-  public setAutoHuntEnabled(enabled: boolean) {
+  public setAutoLockEnabled(enabled: boolean) {
     const next = Boolean(enabled) && !this.isChangingMap && !this.dungeonCleared && !this.player?.getIsDead();
-    if (this.autoHuntEnabled === next) return;
-    this.autoHuntEnabled = next;
-    if (!next) this.player?.setAutoHuntDirection(0);
-    this.events.emit('auto-hunt-changed', next);
+    if (this.autoLockEnabled === next) return;
+    this.autoLockEnabled = next;
+    this.events.emit('auto-lock-changed', next);
   }
 
-  public getAutoHuntEnabled(): boolean {
-    return this.autoHuntEnabled;
-  }
-
-  private updateAutoHunt() {
-    if (!this.autoHuntEnabled || !this.player || this.isChangingMap || this.dungeonCleared || this.player.getIsDead()) {
-      this.player?.setAutoHuntDirection(0);
-      return;
-    }
-    if (this.player.hasManualMovementInput()) {
-      this.player.setAutoHuntDirection(0);
-      return;
-    }
-
-    const targets = this.getCombatTargets();
-    if (targets.length === 0) {
-      this.setAutoHuntEnabled(false);
-      return;
-    }
-
-    const target = targets.reduce((nearest, candidate) =>
-      Phaser.Math.Distance.Between(this.player.x, this.player.y, candidate.x, candidate.y) <
-      Phaser.Math.Distance.Between(this.player.x, this.player.y, nearest.x, nearest.y) ? candidate : nearest
-    );
-    const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, target.x, target.y);
-    if (distance <= this.player.getBasicAttackRange()) {
-      this.player.setAutoHuntDirection(0);
-      this.player.triggerAttackAt(target.x, target.y);
-    } else {
-      this.player.setAutoHuntDirection(target.x < this.player.x ? -1 : 1);
-    }
+  public getAutoLockEnabled(): boolean {
+    return this.autoLockEnabled;
   }
 
   /** 玩家攻擊可命中的存活目標（場景關閉時群組可能已被銷毀，需防呆）。 */
@@ -217,10 +190,12 @@ export class GameScene extends Phaser.Scene {
     if (this.monsters?.children?.entries) {
       this.monsters.getChildren().forEach((child) => {
         const monster = child as Monster;
-        if (monster.active && monster.getIsAlive()) targets.push(monster);
+        const body = monster.body as Phaser.Physics.Arcade.Body | null;
+        if (monster.active && monster.visible && monster.getIsAlive() && body?.enable) targets.push(monster);
       });
     }
-    if (this.boss?.active && this.boss.getIsAlive()) targets.push(this.boss);
+    const bossBody = this.boss?.body as Phaser.Physics.Arcade.Body | null | undefined;
+    if (this.boss?.active && this.boss.visible && this.boss.getIsAlive() && bossBody?.enable) targets.push(this.boss);
     return targets;
   }
 
@@ -377,7 +352,7 @@ export class GameScene extends Phaser.Scene {
 
   private changeMap(targetMapId: MapId) {
     if (this.isChangingMap || this.player.getIsDead()) return;
-    this.setAutoHuntEnabled(false);
+    this.setAutoLockEnabled(false);
     this.isChangingMap = true;
     this.scene.restart({
       mapId: targetMapId,
@@ -393,7 +368,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private restartAtSafeZone(preserveProgression = false) {
-    this.setAutoHuntEnabled(false);
+    this.setAutoLockEnabled(false);
     const progression = preserveProgression
       ? {
           level: this.player.getLevel(), exp: this.player.getExp(),
@@ -421,6 +396,7 @@ export class GameScene extends Phaser.Scene {
     const uiScene = this.scene.get('UIScene');
     if (uiScene?.scene.isActive()) {
       const ui = uiScene as UIScene;
+      if (ui.isPointerOverAutoLockButton(pointer)) return;
       if (ui.isPointerOverTooltip(pointer) || ui.input.hitTestPointer(pointer).length > 0) return;
     }
 
@@ -429,7 +405,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handlePlayerDied() {
-    this.setAutoHuntEnabled(false);
+    this.setAutoLockEnabled(false);
     this.events.emit('player-died');
   }
 
@@ -442,7 +418,7 @@ export class GameScene extends Phaser.Scene {
   private handleBossDefeated(expReward: number, x: number, y: number) {
     if (this.dungeonCleared) return;
     this.dungeonCleared = true;
-    this.setAutoHuntEnabled(false);
+    this.setAutoLockEnabled(false);
     this.player.gainExp(expReward);
     this.showExpGain(x, y, expReward);
     this.loot?.spawnFromTable('boss', x, y);
@@ -469,8 +445,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private cleanup() {
-    this.autoHuntEnabled = false;
-    this.player?.setAutoHuntDirection(0);
+    this.autoLockEnabled = false;
     this.player?.off('died', this.handlePlayerDied, this);
     // 先安全銷毀投射物、刀光特效、讀條與狀態效果（scene.restart() 前必須清除）
     this.player?.shutdownCombat?.();

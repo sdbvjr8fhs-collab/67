@@ -105,17 +105,17 @@ export class ClassCombat {
   }
 
   /** 嘗試使用指定欄位。成功（含開始讀條）回傳 true。 */
-  public tryUse(slot: SkillSlot): boolean {
+  public tryUse(slot: SkillSlot, aim: AimInfo = this.getAim()): boolean {
     if (this.isShutdown || this.castBar.isActive()) return false;
     const skill = getSkill(this.classDef, slot);
     if (this.cooldowns[slot] > 0) return false;
     if (this.owner.getMp() < skill.mpCost) return false;
 
     if (skill.castTime > 0) {
-      this.castBar.start(skill.castTime, skill.name, () => this.finishCast(slot));
+      this.castBar.start(skill.castTime, skill.name, () => this.finishCast(slot, aim));
       return true;
     }
-    return this.execute(slot, skill);
+    return this.execute(slot, skill, aim);
   }
 
   /** 被攻擊時呼叫：若正在讀條則打斷。 */
@@ -144,14 +144,13 @@ export class ClassCombat {
     this.effects.clear();
   }
 
-  private finishCast(slot: SkillSlot) {
-    this.execute(slot, getSkill(this.classDef, slot));
+  private finishCast(slot: SkillSlot, aim: AimInfo) {
+    this.execute(slot, getSkill(this.classDef, slot), aim);
   }
 
-  private execute(slot: SkillSlot, skill: AttackDef): boolean {
+  private execute(slot: SkillSlot, skill: AttackDef, aim: AimInfo): boolean {
     if (!this.owner.spendMp(skill.mpCost)) return false;
     this.cooldowns[slot] = skill.cooldown;
-    const aim = this.getAim();
 
     let damageScale = skill.damage;
     let knockbackScale = 1;
