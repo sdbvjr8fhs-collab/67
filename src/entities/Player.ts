@@ -366,11 +366,25 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.ultimateHitbox.setPosition(this.x + offsetX, this.y);
   }
 
-  private performAttack() {
+  public triggerAttackTowards(targetWorldX: number): boolean {
+    if (this.isDead || this.attackCooldown || !this.canStartCombatAction()) {
+      return false;
+    }
+
+    const targetFacingRight = targetWorldX === this.x ? this.facingRight : targetWorldX > this.x;
+    this.performAttack(targetFacingRight);
+    return true;
+  }
+
+  private performAttack(facingRight?: boolean) {
     const stateVersion = this.stateVersion;
     this.isAttacking = true;
     this.attackCooldown = true;
     this.hitTargetsThisSwing.clear();
+    if (facingRight !== undefined) {
+      this.facingRight = facingRight;
+      this.setFlipX(!facingRight);
+    }
     this.attackFacingRight = this.facingRight;
     this.syncAttackHitboxPosition();
 

@@ -93,6 +93,7 @@ export class GameScene extends Phaser.Scene {
     this.portalKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.upKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.UP);
     this.input.keyboard?.on('keydown-R', this.handleRestartKey, this);
+    this.input.on('pointerdown', this.handlePointerDown, this);
 
     const uiScene = this.scene.get('UIScene');
     if (uiScene.scene.isActive()) {
@@ -333,6 +334,18 @@ export class GameScene extends Phaser.Scene {
     if (this.player.getIsDead()) this.restartAtSafeZone(true);
   }
 
+  private handlePointerDown(pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) {
+    if (pointer.button !== 0) return;
+    if (this.isChangingMap || this.dungeonCleared || this.player.getIsDead() || this.scene.isPaused()) return;
+    if (currentlyOver.length > 0) return;
+
+    const uiScene = this.scene.get('UIScene');
+    if (uiScene?.scene.isActive() && uiScene.input.hitTestPointer(pointer).length > 0) return;
+
+    pointer.updateWorldPoint(this.cameras.main);
+    this.player.triggerAttackTowards(pointer.worldX);
+  }
+
   private handlePlayerDied() {
     this.events.emit('player-died');
   }
@@ -390,6 +403,7 @@ export class GameScene extends Phaser.Scene {
     this.bosses = undefined;
 
     this.input.keyboard?.off('keydown-R', this.handleRestartKey, this);
+    this.input.off('pointerdown', this.handlePointerDown, this);
     this.portalKey = undefined;
     this.upKey = undefined;
     this.portalPrompt = undefined;

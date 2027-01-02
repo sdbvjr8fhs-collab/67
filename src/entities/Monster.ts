@@ -133,6 +133,7 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.hitStunTimer = undefined;
     this.tintTimer?.remove(false);
     this.tintTimer = undefined;
+    this.clearTint();
     this.setActive(false);
     this.setVisible(false);
     const body = this.body as Phaser.Physics.Arcade.Body;
@@ -149,11 +150,15 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
   }
 
   private respawn() {
+    this.tintTimer?.remove(false);
+    this.tintTimer = undefined;
+    this.clearTint();
     this.isAlive = true;
     this.isHitStunned = false;
     this.hp = this.maxHp;
     this.setPosition(this.spawnX, this.spawnY);
     this.setVelocity(0, 0);
+    this.setAlpha(1);
     this.setActive(true);
     this.setVisible(true);
     const body = this.body as Phaser.Physics.Arcade.Body;
