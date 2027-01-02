@@ -172,9 +172,9 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 0,
       cooldown: 380,
       castTime: 0,
-      damage: 0.8,
+      damage: 0.95,
       actions: [{
-        kind: 'projectile', count: 1, spreadDeg: 0, speed: 640, range: 280, radius: 8, pierce: 0,
+        kind: 'projectile', count: 1, spreadDeg: 0, speed: 640, range: 340, radius: 8, pierce: 0,
         texture: 'bullet', color: POISON_COLOR, size: 1, knockback: 0.3,
         onHit: [{ type: 'poison', duration: 3000, potency: 3, tickInterval: 1000 }]
       }]
@@ -242,7 +242,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     tagline: '施法需讀條，被攻擊會中斷；爆發與範圍最強',
     primaryColor: 0x5b2c6f,
     accentColor: 0x85c1e9,
-    maxHp: 75,
+    maxHp: 85,
     maxMp: 160,
     moveSpeed: 250,
     attackPower: 1,
@@ -252,7 +252,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       name: '奧術彈',
       mpCost: 0,
       cooldown: 250,
-      castTime: 300,
+      castTime: 220,
       damage: 1.3,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 540, range: 400, radius: 10, pierce: 0,
@@ -319,9 +319,9 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 0,
       cooldown: 480,
       castTime: 0,
-      damage: 1.7,
+      damage: 1.5,
       actions: [{
-        kind: 'projectile', count: 1, spreadDeg: 0, speed: 1150, range: 950, radius: 5, pierce: 0,
+        kind: 'projectile', count: 1, spreadDeg: 0, speed: 1150, range: 800, radius: 5, pierce: 0,
         texture: 'bullet', color: 0xf7dc6f, size: 1, knockback: 0.5
       }]
     },
@@ -332,7 +332,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       castTime: 0,
       damage: 3,
       actions: [{
-        kind: 'projectile', count: 1, spreadDeg: 0, speed: 1350, range: 1100, radius: 6, pierce: 4,
+        kind: 'projectile', count: 1, spreadDeg: 0, speed: 1350, range: 1100, radius: 6, pierce: 2,
         texture: 'bullet', color: 0xf39c12, size: 1.5, knockback: 0.6
       }]
     },
@@ -363,10 +363,10 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 40,
       cooldown: 14000,
       castTime: 0,
-      damage: 1.5,
+      damage: 1.3,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, jitterDeg: 6, speed: 1200, range: 900, radius: 5, pierce: 0,
-        texture: 'bullet', color: 0xf5b041, size: 1.1, knockback: 0.3, repeat: 11, repeatInterval: 90
+        texture: 'bullet', color: 0xf5b041, size: 1.1, knockback: 0.3, repeat: 7, repeatInterval: 90
       }]
     }
   },
@@ -380,15 +380,15 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     maxHp: 130,
     maxMp: 120,
     moveSpeed: 240,
-    attackPower: 0.8,
+    attackPower: 0.9,
     tier: 'basic',
     advancements: ['knight', 'priest', 'exorcist', 'guardian-angel'],
     basicAttack: {
       name: '聖光彈',
       mpCost: 0,
-      cooldown: 600,
+      cooldown: 500,
       castTime: 0,
-      damage: 1.1,
+      damage: 1.25,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 560, range: 340, radius: 10, pierce: 0,
         texture: 'dot', color: 0xfcf3cf, size: 0.7, knockback: 0.4
@@ -397,11 +397,11 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     skillOne: {
       name: '聖盾',
       mpCost: 18,
-      cooldown: 9000,
+      cooldown: 10000,
       castTime: 0,
       damage: 0,
       actions: [],
-      self: { color: 0x85c1e9, statuses: [{ type: 'shield', duration: 8000, potency: 60 }] }
+      self: { color: 0x85c1e9, statuses: [{ type: 'shield', duration: 8000, potency: 45 }] }
     },
     skillTwo: {
       name: '聖癒',
@@ -438,10 +438,10 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       self: {
         color: 0xf9e79f,
         statuses: [
-          { type: 'damage-reduction', duration: 10000, potency: 0.4 },
-          { type: 'regen', duration: 10000, potency: 8, tickInterval: 1000 },
+          { type: 'damage-reduction', duration: 10000, potency: 0.3 },
+          { type: 'regen', duration: 10000, potency: 6, tickInterval: 1000 },
           { type: 'attack-up', duration: 10000, potency: 0.4 },
-          { type: 'shield', duration: 10000, potency: 80 }
+          { type: 'shield', duration: 10000, potency: 60 }
         ]
       }
     }
@@ -462,11 +462,11 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     basicAttack: {
       name: '連環拳',
       mpCost: 0,
-      cooldown: 170,
+      cooldown: 190,
       castTime: 0,
-      damage: 0.7,
+      damage: 0.6,
       actions: [{ kind: 'arc', range: 55, arcDeg: 100, knockback: 0.5, color: 0xf5b041, slashScale: 0.8 }],
-      combo: { steps: 3, window: 600, finisherDamage: 1.8, finisherKnockback: 2.4 }
+      combo: { steps: 3, window: 600, finisherDamage: 1.25, finisherKnockback: 2.4 }
     },
     skillOne: {
       name: '衝拳',
@@ -518,7 +518,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     maxHp: 120,
     maxMp: 90,
     moveSpeed: 265,
-    attackPower: 1.1,
+    attackPower: 1.05,
     tier: 'basic',
     advancements: ['swordmaster', 'ghost-swordsman', 'berserker', 'magic-swordsman'],
     basicAttack: {
