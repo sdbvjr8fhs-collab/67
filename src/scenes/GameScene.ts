@@ -235,11 +235,99 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createBackground() {
-    const bgGraphics = this.add.graphics();
-    bgGraphics.fillStyle(this.currentMap.backgroundColor, 1);
-    bgGraphics.fillRect(0, 0, CONSTANTS.WORLD_WIDTH, CONSTANTS.WORLD_HEIGHT);
-    bgGraphics.fillStyle(this.currentMap.landscapeColor, 1);
-    for (let x = 0; x < CONSTANTS.WORLD_WIDTH; x += 400) bgGraphics.fillRect(x, CONSTANTS.WORLD_HEIGHT - 350, 300, 350);
+    const palette = this.currentMap.id === 'safe-zone'
+      ? { sky: this.currentMap.backgroundColor, far: 0x31566e, mid: 0x274b55, near: 0x23443d, accent: 0xf6c66b }
+      : this.currentMap.id === 'training-ground'
+        ? { sky: this.currentMap.backgroundColor, far: 0x303d59, mid: 0x26384a, near: 0x293b35, accent: 0x91c66c }
+        : { sky: this.currentMap.backgroundColor, far: 0x493456, mid: 0x30233e, near: 0x201a30, accent: 0x9d82df };
+
+    const sky = this.add.graphics().setScrollFactor(0).setDepth(-100);
+    sky.fillStyle(palette.sky, 1);
+    sky.fillRect(0, 0, CONSTANTS.GAME_WIDTH, CONSTANTS.GAME_HEIGHT);
+    sky.fillStyle(palette.accent, this.currentMap.id === 'dungeon' ? 0.32 : 0.8);
+    sky.fillCircle(this.currentMap.id === 'dungeon' ? 660 : 680, 112, this.currentMap.id === 'dungeon' ? 42 : 32);
+    sky.fillStyle(0xffffff, 0.3);
+    for (let index = 0; index < 24; index++) {
+      const x = (index * 137 + 41) % CONSTANTS.GAME_WIDTH;
+      const y = 38 + ((index * 73 + 19) % 230);
+      sky.fillCircle(x, y, index % 4 === 0 ? 2 : 1);
+    }
+
+    const farLayer = this.add.graphics().setScrollFactor(0.16, 0.3).setDepth(-90);
+    farLayer.fillStyle(palette.far, 0.88);
+    for (let x = -120; x < CONSTANTS.WORLD_WIDTH + 180; x += 300) {
+      const peak = 310 + ((x / 60) % 4) * 24;
+      farLayer.fillTriangle(x, 610, x + 150, peak, x + 310, 610);
+      farLayer.fillStyle(palette.sky, 0.5);
+      farLayer.fillTriangle(x + 122, peak + 42, x + 150, peak, x + 178, peak + 43);
+      farLayer.fillStyle(palette.far, 0.88);
+    }
+
+    const middleLayer = this.add.graphics().setScrollFactor(0.38, 0.58).setDepth(-80);
+    middleLayer.fillStyle(palette.mid, 0.9);
+    for (let x = 0; x < CONSTANTS.WORLD_WIDTH; x += 260) {
+      const baseY = 616 - ((x / 260) % 3) * 22;
+      if (this.currentMap.id === 'safe-zone') {
+        middleLayer.fillRect(x + 28, baseY - 112, 116, 112);
+        middleLayer.fillTriangle(x + 16, baseY - 112, x + 86, baseY - 170, x + 156, baseY - 112);
+        middleLayer.fillRect(x + 67, baseY - 72, 14, 30);
+        middleLayer.fillRect(x + 105, baseY - 72, 14, 30);
+      } else {
+        middleLayer.fillTriangle(x, baseY, x + 130, baseY - 138, x + 260, baseY);
+        if (this.currentMap.id === 'dungeon') {
+          middleLayer.fillStyle(palette.accent, 0.35);
+          middleLayer.fillTriangle(x + 120, baseY - 12, x + 144, baseY - 82, x + 168, baseY - 12);
+          middleLayer.fillStyle(palette.mid, 0.9);
+        }
+      }
+    }
+
+    const nearLayer = this.add.graphics().setScrollFactor(0.68, 0.8).setDepth(-70);
+    nearLayer.fillStyle(palette.near, 0.76);
+    for (let x = 0; x < CONSTANTS.WORLD_WIDTH; x += 180) {
+      const hillY = 650 + ((x / 180) % 3) * 18;
+      nearLayer.fillEllipse(x + 70, hillY, 230, 120);
+      if (this.currentMap.id === 'safe-zone') {
+        nearLayer.fillRect(x + 48, hillY - 108, 16, 90);
+        nearLayer.fillCircle(x + 56, hillY - 124, 40);
+      }
+    }
+
+    const groundDetails = this.add.graphics().setDepth(-1);
+    for (let x = 24; x < CONSTANTS.WORLD_WIDTH; x += 92) {
+      const variation = (x * 17) % 23;
+      const y = CONSTANTS.WORLD_HEIGHT - 74 + variation;
+      if (this.currentMap.id === 'dungeon') {
+        groundDetails.fillStyle(palette.accent, 0.58);
+        groundDetails.fillTriangle(x, y + 20, x + 10, y - 20, x + 20, y + 20);
+        groundDetails.fillStyle(0x141322, 0.8);
+        groundDetails.fillCircle(x + 44, y + 8, 11 + (x % 5));
+      } else {
+        groundDetails.fillStyle(this.currentMap.id === 'safe-zone' ? 0x75ad65 : 0x769451, 0.78);
+        groundDetails.fillTriangle(x, y + 16, x + 8, y - 10, x + 14, y + 16);
+        groundDetails.fillTriangle(x + 9, y + 16, x + 20, y - 5, x + 24, y + 16);
+        groundDetails.fillStyle(0x788078, 0.9);
+        groundDetails.fillEllipse(x + 47, y + 11, 24, 15);
+      }
+    }
+
+    // Safe-zone street lamps and dungeon torches are drawn scenery only (no Arcade bodies).
+    for (let x = 250; x < CONSTANTS.WORLD_WIDTH - 100; x += this.currentMap.id === 'safe-zone' ? 430 : 520) {
+      const lampY = CONSTANTS.WORLD_HEIGHT - 82;
+      groundDetails.fillStyle(this.currentMap.id === 'dungeon' ? 0x55415d : 0x52616b, 1);
+      groundDetails.fillRect(x, lampY - 82, 8, 82);
+      groundDetails.fillStyle(palette.accent, 0.96);
+      groundDetails.fillCircle(x + 4, lampY - 88, 13);
+      groundDetails.fillStyle(palette.accent, 0.13);
+      groundDetails.fillCircle(x + 4, lampY - 88, 34);
+      if (this.currentMap.id === 'safe-zone') {
+        groundDetails.fillStyle(0x8b6b49, 1);
+        groundDetails.fillRect(x - 18, lampY - 6, 44, 10);
+        groundDetails.fillStyle(0x64a85b, 1);
+        groundDetails.fillCircle(x - 7, lampY - 14, 12);
+        groundDetails.fillCircle(x + 14, lampY - 14, 12);
+      }
+    }
   }
 
   private createMapPlatforms() {
@@ -259,12 +347,25 @@ export class GameScene extends Phaser.Scene {
   }
 
   private getPlatformTextureKey(width: number, height: number, isOneWay: boolean): string {
-    const textureKey = `platform_${width}_${height}_${isOneWay ? 'oneway' : 'solid'}`;
+    const textureKey = `platform_${this.currentMap.id}_${width}_${height}_${isOneWay ? 'oneway' : 'solid'}`;
     if (this.textures.exists(textureKey)) return textureKey;
     const graphics = this.make.graphics({ x: 0, y: 0 });
-    graphics.fillStyle(isOneWay ? 0xd35400 : 0x27ae60, 1);
+    const dungeon = this.currentMap.id === 'dungeon';
+    const baseColor = dungeon ? 0x403349 : isOneWay ? 0x87512d : 0x385b42;
+    const tileColor = dungeon ? 0x51415b : isOneWay ? 0xa86b3b : 0x49724b;
+    graphics.fillStyle(baseColor, 1);
     graphics.fillRect(0, 0, width, height);
-    graphics.fillStyle(isOneWay ? 0xe67e22 : 0x2ecc71, 1);
+    const tileWidth = 32;
+    for (let x = 0; x < width; x += tileWidth) {
+      const column = Math.floor(x / tileWidth);
+      graphics.fillStyle(column % 2 === 0 ? tileColor : baseColor, 0.95);
+      graphics.fillRect(x, Math.min(8, height), Math.min(tileWidth, width - x), Math.max(0, height - 8));
+      if (x > 0) {
+        graphics.fillStyle(dungeon ? 0x30243a : 0x263b30, 0.55);
+        graphics.fillRect(x, Math.min(8, height), 2, Math.max(0, height - 8));
+      }
+    }
+    graphics.fillStyle(dungeon ? 0x8c74a6 : isOneWay ? 0xd48a4d : 0x73a75b, 1);
     graphics.fillRect(0, 0, width, Math.min(8, height));
     graphics.generateTexture(textureKey, width, height);
     graphics.destroy();

@@ -10,6 +10,7 @@ import { Player, SKILL_KEYS } from '../entities/Player';
 import { createMenuButton } from '../ui/createMenuButton';
 import { createGameText } from '../ui/createGameText';
 import { drawItemIcon } from '../ui/drawItemIcon';
+import { createPortraitSlot, type PortraitSlot } from '../ui/createPortraitSlot';
 import type { GameScene } from './GameScene';
 
 interface UISceneData {
@@ -71,6 +72,8 @@ export class UIScene extends Phaser.Scene {
   private expText?: Phaser.GameObjects.Text;
   private combatStatusText?: Phaser.GameObjects.Text;
   private expBar?: Phaser.GameObjects.Graphics;
+  private portraitSlot?: PortraitSlot;
+  private portraitNameText?: Phaser.GameObjects.Text;
   private levelUpText?: Phaser.GameObjects.Text;
   private pauseMenu?: Phaser.GameObjects.Container;
   private gameOverMenu?: Phaser.GameObjects.Container;
@@ -323,6 +326,15 @@ export class UIScene extends Phaser.Scene {
     this.mpText.setOrigin(1, 0);
     this.mpText.setScrollFactor(0);
     this.mpText.setDepth(1000);
+
+    this.portraitSlot = createPortraitSlot(
+      this, CONSTANTS.GAME_WIDTH - 270, 92, 56,
+      this.player!.getCharacter().id, this.player!.getCharacter().primaryColor
+    );
+    this.portraitSlot.container.setScrollFactor(0).setDepth(1000);
+    this.portraitNameText = this.addUiText(CONSTANTS.GAME_WIDTH - 270, 132, this.player!.getCharacter().name, {
+      fontSize: '12px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(1000);
 
     this.levelText = this.addUiText(CONSTANTS.GAME_WIDTH - 16, 148, '', {
       fontSize: '19px',
@@ -1039,6 +1051,10 @@ export class UIScene extends Phaser.Scene {
     if (!this.player) return;
     this.updateInventoryHud();
 
+    const character = this.player.getCharacter();
+    this.portraitSlot?.setClass(character.id, character.primaryColor);
+    this.portraitNameText?.setText(character.name);
+
     this.hpText?.setText(`HP: ${this.player.getHp()} / ${this.player.getMaxHp()}`);
     this.mpText?.setText(`MP: ${this.player.getMp()} / ${this.player.getMaxMp()}`);
     this.levelText?.setText(`LV.${this.player.getLevel()}`);
@@ -1327,6 +1343,8 @@ export class UIScene extends Phaser.Scene {
     this.expText = undefined;
     this.combatStatusText = undefined;
     this.expBar = undefined;
+    this.portraitSlot = undefined;
+    this.portraitNameText = undefined;
     this.levelUpText = undefined;
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;

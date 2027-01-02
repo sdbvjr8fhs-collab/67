@@ -4,6 +4,7 @@ import { CLASSES, CLASS_IDS, DEFAULT_CLASS_ID, type ClassId } from '../data/clas
 import { DEFAULT_MAP_ID } from '../data/maps';
 import { createMenuButton } from '../ui/createMenuButton';
 import { createGameText } from '../ui/createGameText';
+import { createPortraitSlot, type PortraitSlot } from '../ui/createPortraitSlot';
 
 const SELECT_KEY_NAMES = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX'] as const;
 
@@ -14,6 +15,7 @@ export class TitleScene extends Phaser.Scene {
   private taglineText?: Phaser.GameObjects.Text;
   private skillText?: Phaser.GameObjects.Text;
   private highlight?: Phaser.GameObjects.Rectangle;
+  private portraitSlot?: PortraitSlot;
   private buttonCenters = new Map<ClassId, { x: number; y: number }>();
   private keyHandlers: Array<{ event: string; handler: (event: KeyboardEvent) => void }> = [];
 
@@ -54,15 +56,16 @@ export class TitleScene extends Phaser.Scene {
       this.buttonCenters.set(classId, { x, y });
     });
 
-    this.selectionText = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 352, '', {
+    this.selectionText = createGameText(this, 430, 352, '', {
       fontSize: '20px', color: '#f1c40f', fontStyle: 'bold'
     }).setOrigin(0.5);
-    this.taglineText = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 388, '', {
-      fontSize: '17px', color: '#ffffff', align: 'center', wordWrap: { width: 720 }
+    this.taglineText = createGameText(this, 430, 388, '', {
+      fontSize: '17px', color: '#ffffff', align: 'center', wordWrap: { width: 540 }
     }).setOrigin(0.5);
-    this.skillText = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 428, '', {
-      fontSize: '14px', color: '#aed6f1', align: 'center', wordWrap: { width: 740 }
+    this.skillText = createGameText(this, 430, 428, '', {
+      fontSize: '14px', color: '#aed6f1', align: 'center', wordWrap: { width: 560 }
     }).setOrigin(0.5);
+    this.portraitSlot = createPortraitSlot(this, 100, 340, 72, this.selectedClassId, CLASSES[this.selectedClassId].primaryColor);
     this.updateSelection();
 
     createMenuButton(this, CONSTANTS.GAME_WIDTH / 2, 492, '開始遊戲', this.startGame.bind(this));
@@ -107,6 +110,7 @@ export class TitleScene extends Phaser.Scene {
     this.skillText?.setText(
       `普攻：${def.basicAttack.name}（Z／滑鼠左鍵）　Q：${def.skillOne.name}　E：${def.skillTwo.name}　C：${def.skillThree.name}（Lv.10）　R：${def.ultimate.name}`
     );
+    this.portraitSlot?.setClass(def.id, def.primaryColor);
     const center = this.buttonCenters.get(this.selectedClassId);
     if (center && this.highlight) this.highlight.setPosition(center.x, center.y).setVisible(true);
   }
@@ -119,5 +123,6 @@ export class TitleScene extends Phaser.Scene {
     this.taglineText = undefined;
     this.skillText = undefined;
     this.highlight = undefined;
+    this.portraitSlot = undefined;
   }
 }
