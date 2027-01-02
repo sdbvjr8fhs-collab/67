@@ -367,7 +367,10 @@ export class GameScene extends Phaser.Scene {
     if (currentlyOver.length > 0) return;
 
     const uiScene = this.scene.get('UIScene');
-    if (uiScene?.scene.isActive() && uiScene.input.hitTestPointer(pointer).length > 0) return;
+    if (uiScene?.scene.isActive()) {
+      const ui = uiScene as UIScene;
+      if (ui.isPointerOverTooltip(pointer) || ui.input.hitTestPointer(pointer).length > 0) return;
+    }
 
     pointer.updateWorldPoint(this.cameras.main);
     this.player.triggerAttackTowards();

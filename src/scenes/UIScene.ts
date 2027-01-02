@@ -75,7 +75,7 @@ export class UIScene extends Phaser.Scene {
   private shopCategory: ShopCategory = 'consumables';
   private inventoryItemCounts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private inventoryActionTexts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
-  private skillTooltip?: Phaser.GameObjects.Container;
+  private hoverTooltip?: Phaser.GameObjects.Container;
   private skillPanelRows: Phaser.GameObjects.Text[] = [];
 
   constructor() {
@@ -106,6 +106,7 @@ export class UIScene extends Phaser.Scene {
     this.shopPanelOpen = false;
     this.shopItemCounts = {};
     this.shopGoldText = undefined;
+    this.hideTooltip();
 
     this.createHud();
     this.createSkillPanel();
@@ -120,6 +121,12 @@ export class UIScene extends Phaser.Scene {
     this.updateCooldownHud();
   }
 
+  public isPointerOverTooltip(pointer: Phaser.Input.Pointer): boolean {
+    if (!this.hoverTooltip?.active || !this.hoverTooltip.visible) return false;
+    const bounds = this.hoverTooltip.getBounds();
+    return bounds.contains(pointer.x, pointer.y);
+  }
+
   public setPlayer(player: Player) {
     this.unbindGameEvents();
     this.clearLevelUpFeedback();
@@ -130,7 +137,7 @@ export class UIScene extends Phaser.Scene {
     this.advancementButton?.destroy();
     this.closeInventoryPanel();
     this.closeShopPanel();
-    this.hideSkillTooltip();
+    this.hideTooltip();
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
     this.clearMenu = undefined;
@@ -147,6 +154,7 @@ export class UIScene extends Phaser.Scene {
     this.player.getInventory().on('changed', this.updateInventoryHud, this);
     this.gameScene.events.on('player-died', this.showGameOver, this);
     this.gameScene.events.on('dungeon-cleared', this.showDungeonClear, this);
+    this.gameScene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.hideTooltip, this);
     this.updateHud();
     this.scene.bringToTop();
   }
@@ -207,7 +215,7 @@ export class UIScene extends Phaser.Scene {
     ).setScrollFactor(0).setDepth(1001);
 
     this.hpText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 68, '', {
-      fontSize: '18px',
+      fontSize: '17px',
       color: '#2ecc71',
       fontStyle: 'bold',
       backgroundColor: '#000000aa',
@@ -218,7 +226,7 @@ export class UIScene extends Phaser.Scene {
     this.hpText.setDepth(1000);
 
     this.mpText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 108, '', {
-      fontSize: '18px',
+      fontSize: '17px',
       color: '#3498db',
       fontStyle: 'bold',
       backgroundColor: '#000000aa',
@@ -229,7 +237,7 @@ export class UIScene extends Phaser.Scene {
     this.mpText.setDepth(1000);
 
     this.levelText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 148, '', {
-      fontSize: '20px',
+      fontSize: '19px',
       color: '#f1c40f',
       fontStyle: 'bold',
       backgroundColor: '#000000aa',
@@ -244,7 +252,7 @@ export class UIScene extends Phaser.Scene {
     this.expBar = this.add.graphics().setScrollFactor(0).setDepth(1001);
 
     this.cooldownText = createGameText(this, 16, 256, '', {
-      fontSize: '13px',
+      fontSize: '14px',
       color: '#ffffff',
       backgroundColor: '#000000aa',
       padding: { x: 8, y: 6 },
@@ -278,12 +286,13 @@ export class UIScene extends Phaser.Scene {
         }));
       }
       const container = this.add.container(x, baseY, children).setScrollFactor(0).setDepth(1000);
-      if (item.consumable) {
-        background.setInteractive({ useHandCursor: true });
-        background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-          if (pointer.button === 0) this.player?.useItem(itemId);
-        });
-      }
+      background.setInteractive({ useHandCursor: true });
+      background.on('pointerover', () => this.showItemTooltip(itemId));
+      background.on('pointerout', () => this.hideTooltip());
+      background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event.stopPropagation();
+        if (pointer.button === 0 && item.consumable) this.player?.useItem(itemId);
+      });
       return { itemId, container, background, icon, countText };
     });
 
@@ -300,15 +309,15 @@ export class UIScene extends Phaser.Scene {
     const panel = this.add.rectangle(x, y + 51, width, 162, 0x000000, 0.72).setOrigin(0, 0);
     panel.setStrokeStyle(1, 0x85c1e9, 0.8);
     const title = createGameText(this, x + 8, y + 5, '技能資訊（滑鼠懸停查看效果）', {
-      fontSize: '13px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 7, y: 7 }
+      fontSize: '16px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 7, y: 7 }
     });
     const rows = (['basic', 'skillOne', 'skillTwo', 'ultimate'] as SkillSlot[]).map((slot, index) => {
       const label = createGameText(this, x + 8, y + 31 + index * rowHeight, '', {
-        fontSize: '13px', color: '#ffffff', padding: { x: 7, y: 7 }
+        fontSize: '14px', color: '#ffffff', padding: { x: 7, y: 7 }
       });
       label.setInteractive(new Phaser.Geom.Rectangle(0, 0, width - 16, rowHeight), Phaser.Geom.Rectangle.Contains);
       label.on('pointerover', () => this.showSkillTooltip(slot));
-      label.on('pointerout', () => this.hideSkillTooltip());
+      label.on('pointerout', () => this.hideTooltip());
       label.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
         if (pointer.button === 0) pointer.event.stopPropagation();
       });
@@ -330,7 +339,6 @@ export class UIScene extends Phaser.Scene {
 
   private showSkillTooltip(slot: SkillSlot) {
     if (!this.player) return;
-    this.hideSkillTooltip();
     const skill = getSkill(this.player.getClassDefinition(), slot);
     const details = [`${skill.name}｜MP ${skill.mpCost}｜冷卻 ${(skill.cooldown / 1000).toFixed(1)} 秒`];
     details.push(`功能：${this.describeSkill(skill)}`);
@@ -344,18 +352,7 @@ export class UIScene extends Phaser.Scene {
     });
     skill.self?.statuses?.forEach((status) => details.push(`自身效果：${STATUS_META[status.type].label} ${(status.duration / 1000).toFixed(1)} 秒`));
     if (skill.self?.heal) details.push(`立即恢復 ${skill.self.heal} HP`);
-    const text = createGameText(this, 9, 8, details, {
-      fontSize: '13px', color: '#ffffff', padding: { x: 7, y: 7 }, lineSpacing: 2,
-      wordWrap: { width: 292 }
-    });
-    const measuredHeight = Math.max(76, text.height + 16);
-    const bg = this.add.rectangle(0, 0, 326, measuredHeight, 0x17202a, 0.98).setOrigin(0, 0);
-    bg.setStrokeStyle(2, 0xf1c40f, 1);
-    const container = this.add.container(16, 380, [bg, text]).setScrollFactor(0).setDepth(2200);
-    container.setSize(326, measuredHeight);
-    container.setInteractive(new Phaser.Geom.Rectangle(0, 0, 326, measuredHeight), Phaser.Geom.Rectangle.Contains);
-    container.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
-    this.skillTooltip = container;
+    this.showTooltip(skill.name, '#f1c40f', details);
   }
 
   private describeSkill(skill: ReturnType<typeof getSkill>): string {
@@ -371,9 +368,61 @@ export class UIScene extends Phaser.Scene {
     return descriptions.length ? [...new Set(descriptions)].join('、') : '強化自身戰鬥能力';
   }
 
-  private hideSkillTooltip() {
-    this.skillTooltip?.destroy();
-    this.skillTooltip = undefined;
+  private showItemTooltip(itemId: ItemId, shopItem = false) {
+    const item = ITEMS[itemId];
+    const details = [item.description];
+    const stats = item.equipmentStats;
+    if (stats?.attack !== undefined) details.push(`攻擊加成：+${stats.attack}`);
+    if (stats?.defense !== undefined) details.push(`防禦加成：+${stats.defense}`);
+    if (stats?.maxHp !== undefined) details.push(`最大 HP 加成：+${stats.maxHp}`);
+    const consumable = item.consumable;
+    if (consumable?.hp !== undefined) details.push(`立即恢復：${consumable.hp} HP`);
+    if (consumable?.mp !== undefined) details.push(`恢復魔力：${consumable.mp} MP`);
+    if (consumable?.regen) {
+      details.push(`持續恢復：每秒 ${consumable.regen.potency} HP，持續 ${(consumable.regen.duration / 1000).toFixed(1)} 秒`);
+    }
+    consumable?.statuses?.forEach((status) => {
+      details.push(`${STATUS_META[status.type].label}：提升 ${Math.round(status.potency * 100)}%，持續 ${(status.duration / 1000).toFixed(1)} 秒`);
+    });
+    if (consumable) details.push(`冷卻時間：${(consumable.cooldown / 1000).toFixed(1)} 秒`);
+    details.push(`持有數量：${this.player?.getInventory().getCount(itemId) ?? 0}`);
+    if (shopItem) details.push(`售價：${SHOP_PRICES[itemId as ShopItemId] ?? 0} 金幣`);
+    details.push(`出售價格：${item.sellPrice} 金幣`);
+    this.showTooltip(item.name, RARITY_COLORS[item.rarity], details);
+  }
+
+  private showTooltip(title: string, titleColor: string, details: string[]) {
+    this.hideTooltip();
+    const width = 326;
+    const titleText = createGameText(this, 12, 8, title, {
+      fontSize: '15px', color: titleColor, fontStyle: 'bold', padding: { x: 4, y: 6 }
+    });
+    const bodyText = createGameText(this, 12, 34, details, {
+      fontSize: '14px', color: '#ffffff', padding: { x: 4, y: 6 }, lineSpacing: 3,
+      wordWrap: { width: width - 28 }
+    });
+    const height = Math.max(70, bodyText.y + bodyText.height + 8);
+    const background = this.add.rectangle(0, 0, width, height, 0x17202a, 0.98).setOrigin(0, 0);
+    background.setStrokeStyle(2, 0xf1c40f, 1);
+    const pointer = this.input.activePointer;
+    const x = pointer.x + 18 + width <= CONSTANTS.GAME_WIDTH
+      ? pointer.x + 18
+      : pointer.x - width - 18;
+    const y = pointer.y + 18 + height <= CONSTANTS.GAME_HEIGHT
+      ? pointer.y + 18
+      : pointer.y - height - 18;
+    const container = this.add.container(
+      Phaser.Math.Clamp(x, 4, CONSTANTS.GAME_WIDTH - width - 4),
+      Phaser.Math.Clamp(y, 4, CONSTANTS.GAME_HEIGHT - height - 4),
+      [background, titleText, bodyText]
+    ).setScrollFactor(0).setDepth(3000);
+    container.setSize(width, height);
+    this.hoverTooltip = container;
+  }
+
+  private hideTooltip() {
+    this.hoverTooltip?.destroy();
+    this.hoverTooltip = undefined;
   }
 
   private updateInventoryHud() {
@@ -408,7 +457,7 @@ export class UIScene extends Phaser.Scene {
     panel.setStrokeStyle(3, 0xf1c40f, 1);
 
     const title = createGameText(this, centerX, centerY - 246, '背包', {
-      fontSize: '28px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 10, y: 12 }
+      fontSize: '20px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 10, y: 10 }
     }).setOrigin(0.5);
     this.inventoryGoldText = createGameText(this, centerX - 350, centerY - 205, '', {
       fontSize: '17px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 8, y: 8 }
@@ -430,33 +479,30 @@ export class UIScene extends Phaser.Scene {
       const column = index % 2;
       const row = Math.floor(index / 2);
       const cardX = centerX + (column === 0 ? -190 : 190);
-      const rowY = centerY - 180 + row * 76;
-      const background = this.add.rectangle(cardX, rowY, 366, 82, 0x263746, 1);
+      const rowY = centerY - 180 + row * 68;
+      const background = this.add.rectangle(cardX, rowY, 366, 62, 0x263746, 1);
       background.setStrokeStyle(1, item.color, 0.9);
       const icon = this.add.graphics();
-      drawItemIcon(icon, itemId, cardX - 160, rowY - 19, 24);
-      const name = createGameText(this, cardX - 140, rowY - 35, item.name, {
-        fontSize: '14px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 6, y: 7 }
-      });
-      const description = createGameText(this, cardX - 140, rowY - 8, item.description, {
-        fontSize: '11px', color: '#d5d8dc', padding: { x: 5, y: 6 }, wordWrap: { width: 208 }
+      drawItemIcon(icon, itemId, cardX - 160, rowY - 14, 24);
+      const name = createGameText(this, cardX - 140, rowY - 22, item.name, {
+        fontSize: '14px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 6, y: 6 }
       });
       const countText = createGameText(this, cardX + 166, rowY - 20, '0', {
         fontSize: '14px', color: '#ffffff', fontStyle: 'bold', align: 'right', padding: { x: 6, y: 7 }
       }).setOrigin(1, 0.5);
       this.inventoryItemCounts[itemId] = countText;
 
-      if (item.consumable) {
-        background.setInteractive({ useHandCursor: true });
-        background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-          pointer.event.stopPropagation();
-          if (pointer.button === 0) this.player?.useItem(itemId);
-        });
-      }
+      background.setInteractive({ useHandCursor: Boolean(item.consumable) });
+      background.on('pointerover', () => this.showItemTooltip(itemId));
+      background.on('pointerout', () => this.hideTooltip());
+      background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event.stopPropagation();
+        if (pointer.button === 0 && item.consumable) this.player?.useItem(itemId);
+      });
       const actionLabel = item.equipmentSlot
         ? (this.player?.isEquipped(itemId) ? '卸下' : '裝備')
         : '出售';
-      const actionButton = createMenuButton(this, cardX + 96, rowY + 27, actionLabel, () => {
+      const actionButton = createMenuButton(this, cardX + 96, rowY + 17, actionLabel, () => {
         if (!this.player) return;
         if (item.equipmentSlot) {
           const success = this.player.isEquipped(itemId)
@@ -470,17 +516,17 @@ export class UIScene extends Phaser.Scene {
           if (!this.player.sellItem(itemId)) this.showMessage('沒有可出售的道具');
           else this.showMessage(`出售 ${item.name}，獲得 ${item.sellPrice} 金幣`);
         }
-      }, 54, { fontSize: '11px', padding: { x: 3, y: 5 } }, 28);
+      }, 54, { fontSize: '14px', padding: { x: 3, y: 5 } }, 30);
       actionButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
       const sellButton = item.equipmentSlot
-        ? createMenuButton(this, cardX + 153, rowY + 27, '出售', () => {
+        ? createMenuButton(this, cardX + 153, rowY + 17, '出售', () => {
             if (this.player?.sellItem(itemId)) this.showMessage(`出售 ${item.name}，獲得 ${item.sellPrice} 金幣`);
             else this.showMessage('裝備中的物品不可出售');
-          }, 54, { fontSize: '11px', padding: { x: 3, y: 5 } }, 28)
+          }, 54, { fontSize: '14px', padding: { x: 3, y: 5 } }, 30)
         : undefined;
       sellButton?.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
       this.inventoryActionTexts[itemId] = actionButton.list[1] as Phaser.GameObjects.Text;
-      rows.push(background, icon, name, description, countText, actionButton);
+      rows.push(background, icon, name, countText, actionButton);
       if (sellButton) rows.push(sellButton);
     });
 
@@ -508,7 +554,7 @@ export class UIScene extends Phaser.Scene {
     const wasOpen = this.inventoryPanelOpen;
     this.inventoryPanelOpen = false;
     this.inventoryPanel?.setVisible(false);
-    this.hideSkillTooltip();
+    this.hideTooltip();
     if (wasOpen && !this.shopPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
       this.gameScene?.resumeGame();
     }
@@ -529,7 +575,7 @@ export class UIScene extends Phaser.Scene {
     panel.setStrokeStyle(3, 0xf1c40f, 1);
 
     const title = createGameText(this, centerX, centerY - 224, '冒險商店', {
-      fontSize: '27px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 10, y: 12 }
+      fontSize: '20px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 10, y: 10 }
     }).setOrigin(0.5);
     this.shopGoldText = createGameText(this, centerX - 294, centerY - 181, '', {
       fontSize: '17px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 8, y: 8 }
@@ -563,6 +609,7 @@ export class UIScene extends Phaser.Scene {
 
   private renderShopCategory() {
     if (!this.shopContent) return;
+    this.hideTooltip();
     this.shopContent.removeAll(true);
     this.shopItemCounts = {};
     const centerX = CONSTANTS.GAME_WIDTH / 2;
@@ -575,15 +622,16 @@ export class UIScene extends Phaser.Scene {
       const icon = this.add.graphics();
       drawItemIcon(icon, itemId, centerX - 274, rowY, 30);
       const name = createGameText(this, centerX - 248, rowY - 20, item.name, {
-        fontSize: '16px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 6, y: 7 }
-      });
-      const description = createGameText(this, centerX - 248, rowY + 4, item.description, {
-        fontSize: '12px', color: '#d5d8dc', padding: { x: 6, y: 7 }
+        fontSize: '15px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 6, y: 6 }
       });
       const count = createGameText(this, centerX + 62, rowY, '', {
-        fontSize: '13px', color: '#aed6f1', padding: { x: 6, y: 7 }
+        fontSize: '14px', color: '#aed6f1', padding: { x: 6, y: 6 }
       }).setOrigin(0, 0.5);
       this.shopItemCounts[itemId] = count;
+      background.setInteractive({ useHandCursor: true });
+      background.on('pointerover', () => this.showItemTooltip(itemId, true));
+      background.on('pointerout', () => this.hideTooltip());
+      background.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
       const buyButton = createMenuButton(
         this,
         centerX + 222,
@@ -591,11 +639,11 @@ export class UIScene extends Phaser.Scene {
         `購買 ${SHOP_PRICES[itemId] ?? 0} 金幣`,
         () => this.buyShopItem(itemId),
         124,
-        { fontSize: '13px', padding: { x: 7, y: 8 } },
+        { fontSize: '14px', padding: { x: 7, y: 8 } },
         38
       );
       buyButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
-      this.shopContent?.add([background, icon, name, description, count, buyButton]);
+      this.shopContent?.add([background, icon, name, count, buyButton]);
     });
     this.updateInventoryHud();
   }
@@ -617,6 +665,7 @@ export class UIScene extends Phaser.Scene {
     const wasOpen = this.shopPanelOpen;
     this.shopPanelOpen = false;
     this.shopPanel?.setVisible(false);
+    this.hideTooltip();
     if (wasOpen && !this.inventoryPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
       this.gameScene?.resumeGame();
     }
@@ -658,6 +707,7 @@ export class UIScene extends Phaser.Scene {
 
   private clearInventoryHud() {
     if (this.messageText) this.tweens.killTweensOf(this.messageText);
+    this.hideTooltip();
     this.shopPanel?.destroy();
     this.shopPanel = undefined;
     this.shopContent = undefined;
@@ -886,6 +936,7 @@ export class UIScene extends Phaser.Scene {
     if (this.gameOverMenu) return;
     this.closeInventoryPanel();
     this.closeShopPanel();
+    this.hideTooltip();
 
     if (this.isPauseMenuOpen) {
       this.pauseMenu?.destroy();
@@ -904,6 +955,7 @@ export class UIScene extends Phaser.Scene {
     if (this.clearMenu) return;
     this.closeInventoryPanel();
     this.closeShopPanel();
+    this.hideTooltip();
     this.isPauseMenuOpen = false;
     this.pauseMenu?.destroy();
     this.pauseMenu = undefined;
@@ -941,7 +993,7 @@ export class UIScene extends Phaser.Scene {
     panel.setStrokeStyle(3, 0xf1c40f, 1);
 
     const titleText = createGameText(this, centerX, centerY - panelHeight / 2 + 52, title, {
-      fontSize: '30px',
+      fontSize: '20px',
       color: '#f1c40f',
       fontStyle: 'bold',
       align: 'center',
@@ -992,7 +1044,7 @@ export class UIScene extends Phaser.Scene {
     this.unbindGameEvents();
     this.clearLevelUpFeedback();
     this.clearInventoryHud();
-    this.hideSkillTooltip();
+    this.hideTooltip();
     this.skillPanelRows = [];
 
     this.player = undefined;

@@ -34,7 +34,7 @@ export class CastBar {
     this.onComplete = onComplete;
     this.graphics = this.scene.add.graphics().setDepth(120);
     this.label = createGameText(this.scene, this.owner.x, this.owner.y, skillName, {
-      fontSize: '12px', color: '#d6eaf8', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+      fontSize: '13px', color: '#d6eaf8', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
       padding: { x: 4, y: 6 }
     }).setOrigin(0.5, 1).setDepth(121);
     this.draw();

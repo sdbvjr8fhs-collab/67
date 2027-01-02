@@ -15,7 +15,7 @@ export function createMenuButton(
   background.setStrokeStyle(2, 0x95a5a6, 1);
 
   const text = createGameText(scene, 0, 0, label, {
-    fontSize: '20px',
+    fontSize: '15px',
     color: '#ffffff',
     fontStyle: 'bold',
     ...textStyle
