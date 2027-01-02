@@ -22,6 +22,7 @@ interface GameSceneData {
   exp?: number;
   inventory?: InventorySnapshot;
   equipment?: EquipmentSnapshot;
+  skillThreeUnlocked?: boolean;
 }
 
 interface PortalRuntime {
@@ -46,6 +47,7 @@ export class GameScene extends Phaser.Scene {
   private savedExp?: number;
   private savedInventory?: InventorySnapshot;
   private savedEquipment?: EquipmentSnapshot;
+  private savedSkillThreeUnlocked = false;
   private loot?: LootSystem;
   private portalKey?: Phaser.Input.Keyboard.Key;
   private portalPrompt?: Phaser.GameObjects.Text;
@@ -68,6 +70,7 @@ export class GameScene extends Phaser.Scene {
     this.savedExp = Number.isFinite(data.exp) ? data.exp : undefined;
     this.savedInventory = data.inventory && typeof data.inventory === 'object' ? data.inventory : undefined;
     this.savedEquipment = data.equipment && typeof data.equipment === 'object' ? data.equipment : undefined;
+    this.savedSkillThreeUnlocked = data.skillThreeUnlocked === true;
     this.portals = [];
     this.activePortal = undefined;
     this.isChangingMap = false;
@@ -92,6 +95,7 @@ export class GameScene extends Phaser.Scene {
       this.player.setInventoryState(this.savedInventory);
     }
     if (this.savedEquipment) this.player.restoreEquipment(this.savedEquipment);
+    this.player.setSkillThreeUnlocked(this.savedSkillThreeUnlocked);
     if (this.savedHp !== undefined && this.savedMp !== undefined) {
       this.player.setVitalState(this.savedHp, this.savedMp);
     }
@@ -159,6 +163,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   public update(time: number, delta: number) {
+    if (this.updatePortalInteraction()) return;
     this.updateAutoHunt();
     this.player.update(time, delta);
     this.loot?.update();
@@ -234,7 +239,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, monsters, (_playerObj, monsterObj) => {
       const monster = monsterObj as Monster;
       // 攻擊命中後的怪物硬直不能同時造成接觸傷害，避免普通攻擊反讓玩家受擊。
-      if (monster.getIsAlive() && !monster.getIsHitStunned()) {
+      if (monster.getIsAlive() && !monster.getIsHitStunned() && !monster.getIsStunned()) {
         this.player.takeDamage(CONSTANTS.MONSTER_ATTACK, monster.x);
       }
     });
@@ -382,7 +387,8 @@ export class GameScene extends Phaser.Scene {
       level: this.player.getLevel(),
       exp: this.player.getExp(),
       inventory: this.player.getInventory().snapshot(),
-      equipment: this.player.getEquipment()
+      equipment: this.player.getEquipment(),
+      skillThreeUnlocked: this.player.getSkillThreeUnlocked()
     });
   }
 
@@ -391,7 +397,8 @@ export class GameScene extends Phaser.Scene {
     const progression = preserveProgression
       ? {
           level: this.player.getLevel(), exp: this.player.getExp(),
-          inventory: this.player.getInventory().snapshot(), equipment: this.player.getEquipment()
+          inventory: this.player.getInventory().snapshot(), equipment: this.player.getEquipment(),
+          skillThreeUnlocked: this.player.getSkillThreeUnlocked()
         }
       : {};
     this.scene.restart({ mapId: DEFAULT_MAP_ID, characterId: this.currentCharacterId, ...progression });

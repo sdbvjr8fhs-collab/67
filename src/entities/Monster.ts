@@ -21,6 +21,7 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
   private readonly expReward: number;
   private readonly status = new StatusEffectManager((type, potency) => {
     if (type === 'poison') this.takeDamage(potency, this.x, { knockback: 0, color: '#58d68d' });
+    else if (type === 'burn') this.takeDamage(potency, this.x, { knockback: 0, color: '#ff6b35' });
   });
 
   constructor(scene: Phaser.Scene, x: number, y: number, patrolDistance: number = 150, expReward: number = 30) {
@@ -72,8 +73,10 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
 
     const body = this.body as Phaser.Physics.Arcade.Body;
 
-    // 受擊硬直期間不覆蓋水平擊退速度
-    if (!this.isHitStunned) {
+    // 僵直：無法移動與攻擊（保留垂直速度讓重力正常作用）
+    if (this.status.isStunned()) {
+      this.setVelocityX(0);
+    } else if (!this.isHitStunned) {
       this.setVelocityX(this.direction * CONSTANTS.MONSTER_SPEED * this.status.getSpeedMultiplier());
 
       if (this.x <= this.patrolMinX) {
@@ -213,10 +216,18 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     return this.isHitStunned;
   }
 
+  /** 僵直中的怪物無法攻擊（GameScene 用來略過接觸傷害）。 */
+  public getIsStunned(): boolean {
+    return this.isAlive && this.status.isStunned();
+  }
+
   /** 有 Debuff 時以顏色提示（受擊閃白期間不覆蓋）。 */
   private updateStatusTint() {
     if (this.tintTimer) return;
-    if (this.status.has('poison')) this.setTint(0x82e0aa);
+    if (this.status.has('stun')) this.setTint(0xf9e79f);
+    else if (this.status.has('burn')) this.setTint(0xff6b35);
+    else if (this.status.has('poison')) this.setTint(0x58d68d);
+    else if (this.status.has('weaken')) this.setTint(0xa569bd);
     else if (this.status.has('slow')) this.setTint(0x85c1e9);
     else if (this.status.has('defense-down')) this.setTint(0xf0b27a);
     else this.clearTint();

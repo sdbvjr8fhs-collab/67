@@ -27,7 +27,7 @@ interface Pending {
   run: () => void;
 }
 
-const ALL_SLOTS: SkillSlot[] = ['basic', 'skillOne', 'skillTwo', 'ultimate'];
+const ALL_SLOTS: SkillSlot[] = ['basic', 'skillOne', 'skillTwo', 'skillThree', 'ultimate'];
 
 /**
  * 職業戰鬥執行器：讀取 ClassDefinition，負責冷卻、讀條、弧形/投射物/範圍判定、自身 Buff。
@@ -38,7 +38,7 @@ export class ClassCombat {
   public readonly effects: EffectLayer;
   private readonly projectiles: ProjectileSystem;
   private readonly castBar: CastBar;
-  private readonly cooldowns: Record<SkillSlot, number> = { basic: 0, skillOne: 0, skillTwo: 0, ultimate: 0 };
+  private readonly cooldowns: Record<SkillSlot, number> = { basic: 0, skillOne: 0, skillTwo: 0, skillThree: 0, ultimate: 0 };
   private pending: Pending[] = [];
   private classDef: ClassDefinition;
   private comboCount = 0;

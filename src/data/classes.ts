@@ -18,7 +18,7 @@ export type AdvancedClassId =
   | 'swordmaster' | 'ghost-swordsman' | 'berserker' | 'magic-swordsman';
 export type PlayableClassId = ClassId | AdvancedClassId;
 export type ClassTier = 'basic' | 'advanced';
-export type SkillSlot = 'basic' | 'skillOne' | 'skillTwo' | 'ultimate';
+export type SkillSlot = 'basic' | 'skillOne' | 'skillTwo' | 'skillThree' | 'ultimate';
 
 /** 可調整的職業進化倍率；1 代表不變，0.9 冷卻／承傷代表減少 10%。 */
 export interface AdvancementBonuses {
@@ -40,6 +40,10 @@ export interface AdvancedClassProfile {
 
 /** 轉職所需等級，集中於此方便日後調整。 */
 export const ADVANCEMENT_LEVEL = 10;
+
+/** 第二技能（特色進階技能，C 鍵）解鎖條件，集中於此方便調整。 */
+export const SECOND_SKILL_UNLOCK_LEVEL = 10;
+export const SECOND_SKILL_GOLD_COST = 1000;
 
 /** 近戰弧形判定（以角色為圓心，朝滑鼠方向）。arcDeg = 360 即為全周範圍。 */
 export interface ArcAction {
@@ -128,6 +132,8 @@ export interface ClassDefinition {
   basicAttack: AttackDef;
   skillOne: AttackDef;
   skillTwo: AttackDef;
+  /** 特色進階技能：達到 SECOND_SKILL_UNLOCK_LEVEL 並支付金幣後解鎖 */
+  skillThree: AttackDef;
   ultimate: AttackDef;
 
   // ── 後期轉職預留欄位 ──
@@ -144,7 +150,7 @@ export interface ClassDefinition {
 
 export const DEFAULT_CLASS_ID: ClassId = 'swordsman';
 
-export const SKILL_SLOTS: readonly SkillSlot[] = ['basic', 'skillOne', 'skillTwo', 'ultimate'];
+export const SKILL_SLOTS: readonly SkillSlot[] = ['basic', 'skillOne', 'skillTwo', 'skillThree', 'ultimate'];
 
 const POISON_COLOR = 0x58d68d;
 
@@ -196,6 +202,20 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
         onHit: [
           { type: 'slow', duration: 3500, potency: 0.5 },
           { type: 'defense-down', duration: 4000, potency: 0.3 }
+        ]
+      }]
+    },
+    skillThree: {
+      name: '腐蝕迷霧',
+      mpCost: 26,
+      cooldown: 9000,
+      castTime: 0,
+      damage: 0.6,
+      actions: [{
+        kind: 'area', radius: 150, maxDistance: 260, knockback: 0, color: 0x52be80,
+        onHit: [
+          { type: 'poison', duration: 6000, potency: 5, tickInterval: 1000 },
+          { type: 'weaken', duration: 5000, potency: 0.3, mode: 'defense' }
         ]
       }]
     },
@@ -261,6 +281,17 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
         onHit: [{ type: 'slow', duration: 3500, potency: 0.55 }]
       }]
     },
+    skillThree: {
+      name: '雷霆一擊',
+      mpCost: 30,
+      cooldown: 10000,
+      castTime: 0,
+      damage: 1.8,
+      actions: [{
+        kind: 'area', radius: 110, maxDistance: 320, knockback: 0.3, color: 0xf7dc6f,
+        onHit: [{ type: 'stun', duration: 1600, potency: 1 }]
+      }]
+    },
     ultimate: {
       name: '隕石術',
       mpCost: 50,
@@ -314,6 +345,17 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 1100, range: 800, radius: 5, pierce: 0,
         texture: 'bullet', color: 0xf7dc6f, size: 1.1, knockback: 0.5, repeat: 2, repeatInterval: 100
+      }]
+    },
+    skillThree: {
+      name: '毒氣彈',
+      mpCost: 24,
+      cooldown: 9000,
+      castTime: 0,
+      damage: 0.9,
+      actions: [{
+        kind: 'area', radius: 140, maxDistance: 340, knockback: 0.2, color: 0x7dcea0,
+        onHit: [{ type: 'poison', duration: 6000, potency: 6, tickInterval: 1000 }]
       }]
     },
     ultimate: {
@@ -374,6 +416,18 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
         statuses: [{ type: 'regen', duration: 5000, potency: 5, tickInterval: 1000 }]
       }
     },
+    skillThree: {
+      name: '審判之光',
+      mpCost: 28,
+      cooldown: 11000,
+      castTime: 0,
+      damage: 1.6,
+      actions: [{
+        kind: 'area', radius: 130, maxDistance: 280, knockback: 0.5, color: 0xfcf3cf,
+        onHit: [{ type: 'weaken', duration: 6000, potency: 0.35, mode: 'attack' }]
+      }],
+      self: { color: 0xfcf3cf, heal: 25 }
+    },
     ultimate: {
       name: '神聖領域',
       mpCost: 50,
@@ -432,6 +486,17 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
         kind: 'arc', range: 70, arcDeg: 110, knockback: 0.7, color: 0xf5b041, repeat: 2, repeatInterval: 110
       }]
     },
+    skillThree: {
+      name: '震地掌',
+      mpCost: 24,
+      cooldown: 9500,
+      castTime: 0,
+      damage: 1.9,
+      actions: [{
+        kind: 'area', radius: 120, maxDistance: 0, knockback: 0.6, color: 0xdc7633,
+        onHit: [{ type: 'stun', duration: 1400, potency: 1 }]
+      }]
+    },
     ultimate: {
       name: '旋風亂舞',
       mpCost: 35,
@@ -481,6 +546,17 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 640, range: 520, radius: 16, pierce: 2,
         texture: 'wave', color: 0x85c1e9, size: 1.2, knockback: 0.8
+      }]
+    },
+    skillThree: {
+      name: '烈焰斬',
+      mpCost: 24,
+      cooldown: 8000,
+      castTime: 0,
+      damage: 2.2,
+      actions: [{
+        kind: 'arc', range: 140, arcDeg: 140, knockback: 1.2, color: 0xff6b35, slashScale: 1.2,
+        onHit: [{ type: 'burn', duration: 5000, potency: 6, tickInterval: 1000 }]
       }]
     },
     ultimate: {
@@ -567,6 +643,7 @@ for (const profile of Object.values(ADVANCED_CLASSES)) {
     basicAttack: scaleAttack(parent.basicAttack, skillCooldown / attackSpeed, range),
     skillOne: scaleAttack(parent.skillOne, skillCooldown, range),
     skillTwo: scaleAttack(parent.skillTwo, skillCooldown, range),
+    skillThree: scaleAttack(parent.skillThree, skillCooldown, range),
     ultimate: scaleAttack(parent.ultimate, skillCooldown, range),
     tier: 'advanced',
     advancements: [],

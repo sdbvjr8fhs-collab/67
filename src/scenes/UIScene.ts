@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
-import { ADVANCEMENT_LEVEL, getSkill, type AdvancedClassId, type SkillSlot } from '../data/classes';
+import {
+  ADVANCEMENT_LEVEL, SECOND_SKILL_GOLD_COST, SECOND_SKILL_UNLOCK_LEVEL, getSkill,
+  type AdvancedClassId, type SkillSlot
+} from '../data/classes';
 import { ITEMS, ITEM_IDS, RARITY_COLORS, type ItemId } from '../data/items';
 import { STATUS_META } from '../systems/StatusEffects';
 import { Player, SKILL_KEYS } from '../entities/Player';
@@ -92,6 +95,9 @@ export class UIScene extends Phaser.Scene {
   private inventoryActionTexts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private hoverTooltip?: Phaser.GameObjects.Container;
   private skillSlots: SkillSlotView[] = [];
+  private skillPanel?: Phaser.GameObjects.Container;
+  private skillPanelStatus?: Phaser.GameObjects.Text;
+  private skillPanelLearnButton?: Phaser.GameObjects.Container;
   private autoHuntButton?: Phaser.GameObjects.Container;
   private autoHuntEnabled = false;
 
@@ -124,6 +130,9 @@ export class UIScene extends Phaser.Scene {
     this.shopItemCounts = {};
     this.shopGoldText = undefined;
     this.autoHuntEnabled = false;
+    this.skillPanel = undefined;
+    this.skillPanelStatus = undefined;
+    this.skillPanelLearnButton = undefined;
     this.hideTooltip();
 
     this.createHud();
@@ -137,6 +146,7 @@ export class UIScene extends Phaser.Scene {
 
   public update() {
     this.updateSkillHud();
+    this.refreshSkillPanel();
     this.updateCombatStatusHud();
     this.updateAutoHuntButton();
   }
@@ -199,6 +209,7 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu?.destroy();
     this.advancementMenu?.destroy();
     this.advancementButton?.destroy();
+    this.closeSkillPanel();
     this.hideInventoryPanelImmediately();
     this.closeShopPanel();
     this.hideTooltip();
@@ -232,7 +243,7 @@ export class UIScene extends Phaser.Scene {
       '跳躍: W / 空白鍵 / 上方向鍵 (可二段跳)',
       '下跳: S / 下方向鍵 + 跳躍鍵（穿透橘色單向平台）',
       '攻擊: 滑鼠左鍵 / Z / Ctrl（朝滑鼠方向）',
-      `翻滾: Shift｜技能: Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
+      `翻滾: Shift｜技能: Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜C ${this.player?.getSkillName('skillThree') ?? '特色技能'}（Lv.${SECOND_SKILL_UNLOCK_LEVEL}）｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
       `補給: 1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水`,
       '傳送門: 站在傳送門前按 F',
       '暫停: ESC 或右上角按鈕'
@@ -376,6 +387,7 @@ export class UIScene extends Phaser.Scene {
       { slot: 'basic', x: 708, y: 516, radius: 38 },
       { slot: 'skillOne', x: 625, y: 455, radius: 29 },
       { slot: 'skillTwo', x: 687, y: 414, radius: 29 },
+      { slot: 'skillThree', x: 558, y: 478, radius: 29 },
       { slot: 'ultimate', x: 756, y: 455, radius: 29 },
       { slot: 'roll', x: 622, y: 526, radius: 27 }
     ];
@@ -404,6 +416,7 @@ export class UIScene extends Phaser.Scene {
         if (pointer.button !== 0) return;
         if (slot === 'roll') this.player?.triggerRoll();
         else if (slot === 'basic') this.player?.triggerAttackTowards();
+        else if (!this.player?.isSkillUnlocked(slot)) this.toggleSkillPanel();
         else this.player?.activateSkill(slot);
       });
       return { slot, background, cooldownMask, keyText, nameText, cooldownText, x, y, radius };
@@ -415,7 +428,7 @@ export class UIScene extends Phaser.Scene {
 
   private updateSkillHud() {
     if (!this.player) return;
-    this.skillSlots.forEach(({ slot, keyText, nameText, cooldownMask, cooldownText }) => {
+    this.skillSlots.forEach(({ slot, background, keyText, nameText, cooldownMask, cooldownText }) => {
       if (slot === 'roll') {
         keyText.setText('Shift');
         nameText.setText('翻滾');
@@ -428,13 +441,101 @@ export class UIScene extends Phaser.Scene {
       }
       const skill = getSkill(this.player!.getClassDefinition(), slot);
       keyText.setText(slot === 'basic' ? '普攻' : slot === 'ultimate' ? 'R' : SKILL_KEYS[slot]);
-      nameText.setText(slot === 'basic' ? '攻擊' : skill.name);
+      const locked = !this.player!.isSkillUnlocked(slot);
+      nameText.setText(locked ? `Lv.${SECOND_SKILL_UNLOCK_LEVEL}` : slot === 'basic' ? '攻擊' : skill.name);
+      background.setFillStyle(locked ? 0x111820 : slot === 'basic' ? 0x2874a6 : 0x273746, locked ? 0.85 : 0.96);
+      keyText.setColor(locked ? '#7f8c8d' : '#f1c40f');
+      nameText.setColor(locked ? '#95a5a6' : '#ffffff');
       const remaining = this.player!.getSkillCooldownRemaining(slot);
       cooldownMask.setVisible(remaining > 0);
       cooldownText.setText(remaining > 0 ? `${(remaining / 1000).toFixed(1)}` : '').setVisible(remaining > 0);
       keyText.setVisible(remaining <= 0);
       nameText.setVisible(remaining <= 0);
     });
+  }
+
+  // ── 第二技能學習面板 ────────────────────────────────
+
+  private toggleSkillPanel() {
+    if (this.skillPanel) this.closeSkillPanel();
+    else this.openSkillPanel();
+  }
+
+  private openSkillPanel() {
+    if (!this.player || this.skillPanel) return;
+    if (this.isPauseMenuOpen || this.gameOverMenu || this.clearMenu || this.advancementMenu) return;
+    this.hideInventoryPanelImmediately();
+    this.closeShopPanel();
+    this.hideTooltip();
+
+    const player = this.player;
+    const skill = getSkill(player.getClassDefinition(), 'skillThree');
+    const centerX = CONSTANTS.GAME_WIDTH / 2;
+    const centerY = CONSTANTS.GAME_HEIGHT / 2;
+    const width = 440;
+    const height = 330;
+    const top = centerY - height / 2;
+
+    const overlay = this.add.rectangle(centerX, centerY, CONSTANTS.GAME_WIDTH, CONSTANTS.GAME_HEIGHT, 0x000000, 0.5);
+    overlay.setInteractive();
+    overlay.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    const background = this.add.rectangle(centerX, centerY, width, height, 0x17202a, 0.98);
+    background.setStrokeStyle(3, 0xf1c40f, 1);
+    background.setInteractive();
+    background.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+
+    const title = this.addUiText(centerX, top + 34, `特色技能：${skill.name}`, {
+      fontSize: '20px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 8, y: 10 }
+    }).setOrigin(0.5);
+    const damage = skill.damage > 0 ? `${skill.damage}× 基礎攻擊` : '無直接傷害';
+    const body = this.addUiText(centerX - width / 2 + 24, top + 66, [
+      `效果：${this.describeSkill(skill)}`,
+      `傷害：${damage}`,
+      `冷卻：${(skill.cooldown / 1000).toFixed(1)} 秒｜MP ${skill.mpCost}（獨立計算冷卻）`,
+      `施放：按 ${SKILL_KEYS.skillThree} 鍵，或點擊圓形技能欄`,
+      `解鎖條件：Lv.${SECOND_SKILL_UNLOCK_LEVEL}，並支付 ${SECOND_SKILL_GOLD_COST} 金幣`
+    ], {
+      fontSize: '15px', color: '#ecf0f1', lineSpacing: 6, padding: { x: 4, y: 6 },
+      wordWrap: { width: width - 48 }
+    });
+    const status = this.addUiText(centerX, top + height - 100, '', {
+      fontSize: '16px', color: '#ffffff', fontStyle: 'bold', align: 'center', padding: { x: 6, y: 8 },
+      wordWrap: { width: width - 48 }
+    }).setOrigin(0.5);
+
+    const learnButton = this.addUiButton(centerX - 100, top + height - 42, '學習技能', () => {
+      if (!player.learnSkillThree()) {
+        const reason = player.getSkillThreeBlockReason();
+        if (reason) this.showMessage(reason);
+      }
+      this.refreshSkillPanel();
+    }, 170, {}, 42);
+    const closeButton = this.addUiButton(centerX + 100, top + height - 42, '關閉', () => this.closeSkillPanel(), 170, {}, 42);
+
+    this.skillPanel = this.add.container(0, 0, [overlay, background, title, body, status, learnButton, closeButton])
+      .setScrollFactor(0).setDepth(1650);
+    this.skillPanelStatus = status;
+    this.skillPanelLearnButton = learnButton;
+    this.refreshSkillPanel();
+  }
+
+  private refreshSkillPanel() {
+    if (!this.skillPanel?.active || !this.player || !this.skillPanelStatus?.active) return;
+    const reason = this.player.getSkillThreeBlockReason();
+    const unlocked = this.player.getSkillThreeUnlocked();
+    const label = unlocked ? '目前狀態：已學習' : reason ? `目前狀態：未解鎖｜${reason}` : '目前狀態：可學習';
+    this.skillPanelStatus.setText(`${label}\n持有金幣：${this.player.getGold()}`);
+    this.skillPanelStatus.setColor(unlocked ? '#82e0aa' : reason ? '#f5b041' : '#f1c40f');
+    const learnText = this.skillPanelLearnButton?.list[1] as Phaser.GameObjects.Text | undefined;
+    learnText?.setText(unlocked ? '已學習' : '學習技能');
+    this.skillPanelLearnButton?.setAlpha(!unlocked && !reason ? 1 : 0.55);
+  }
+
+  private closeSkillPanel() {
+    this.skillPanel?.destroy();
+    this.skillPanel = undefined;
+    this.skillPanelStatus = undefined;
+    this.skillPanelLearnButton = undefined;
   }
 
   private updateCombatStatusHud() {
@@ -463,11 +564,15 @@ export class UIScene extends Phaser.Scene {
       return;
     }
     const skill = getSkill(this.player.getClassDefinition(), slot);
+    const lockedLine = this.player.isSkillUnlocked(slot)
+      ? []
+      : [`未解鎖：Lv.${SECOND_SKILL_UNLOCK_LEVEL} ＋ ${SECOND_SKILL_GOLD_COST} 金幣（點擊開啟學習面板）`];
     const damage = skill.damage > 0 ? `${skill.damage}× 基礎攻擊` : '無直接傷害';
     const details = [
       `傷害：${damage}`,
       `冷卻：${(skill.cooldown / 1000).toFixed(1)} 秒｜MP ${skill.mpCost}`,
-      `功能：${this.describeSkill(skill)}`
+      `功能：${this.describeSkill(skill)}`,
+      ...lockedLine
     ];
     const tooltipWidth = 320;
     this.showTooltip(skill.name, '#f1c40f', details, {
@@ -484,7 +589,10 @@ export class UIScene extends Phaser.Scene {
       if (action.kind === 'projectile') descriptions.push(action.pierce > 0 ? '發射可穿透敵人的遠程攻擊' : '發射遠程投射物攻擊');
       else if (action.kind === 'arc') descriptions.push(action.dash ? '向前突進並進行近身扇形斬擊' : '進行近身扇形攻擊');
       else descriptions.push(action.maxDistance === 0 ? '以自身為中心施放範圍效果' : '朝瞄準方向施放遠距範圍效果');
-      action.onHit?.forEach((status) => descriptions.push(`附加${STATUS_META[status.type].label}`));
+      action.onHit?.forEach((status) => {
+        const mode = status.type === 'weaken' ? (status.mode === 'defense' ? '（降防）' : '（降攻）') : '';
+        descriptions.push(`附加${STATUS_META[status.type].label}${mode}`);
+      });
     });
     return descriptions.length ? [...new Set(descriptions)].join('、') : '強化自身戰鬥能力';
   }
@@ -746,6 +854,7 @@ export class UIScene extends Phaser.Scene {
 
   private handleInventoryKey(event: KeyboardEvent) {
     if (event.repeat) return;
+    this.closeSkillPanel();
     this.toggleInventoryPanel();
   }
 
@@ -1049,6 +1158,11 @@ export class UIScene extends Phaser.Scene {
   private handleEscape(event: KeyboardEvent) {
     if (event.repeat || this.gameOverMenu || this.clearMenu) return;
 
+    if (this.skillPanel) {
+      this.closeSkillPanel();
+      return;
+    }
+
     if (this.advancementMenu) {
       this.closeAdvancementMenu();
       return;
@@ -1198,6 +1312,7 @@ export class UIScene extends Phaser.Scene {
     this.clearLevelUpFeedback();
     this.clearInventoryHud();
     this.hideTooltip();
+    this.closeSkillPanel();
     this.skillSlots = [];
 
     this.player = undefined;

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import {
   ADVANCEMENT_LEVEL, DEFAULT_CLASS_ID, getAdvancementOptions, getSkill, isPlayableClassId, PLAYABLE_CLASSES,
+  SECOND_SKILL_GOLD_COST, SECOND_SKILL_UNLOCK_LEVEL,
   type AdvancedClassId, type ClassDefinition, type SkillSlot
 } from '../data/classes';
 import { INITIAL_INVENTORY, ITEMS, ITEM_IDS, type EquipmentSlot, type ItemId } from '../data/items';
@@ -28,10 +29,11 @@ const ATTACK_GROWTH_PER_LEVEL = 3;
 export const SKILL_KEYS = {
   skillOne: 'Q',
   skillTwo: 'E',
+  skillThree: 'C',
   ultimate: 'R'
 } as const;
 
-export type CooldownAction = 'skillOne' | 'skillTwo' | 'ultimate' | 'healthPotion' | 'manaPotion';
+export type CooldownAction = 'skillOne' | 'skillTwo' | 'skillThree' | 'ultimate' | 'healthPotion' | 'manaPotion';
 export type EquipmentSnapshot = Partial<Record<EquipmentSlot, ItemId>>;
 
 export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner {
@@ -46,6 +48,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private keyShift!: Phaser.Input.Keyboard.Key;
   private keySkillOne!: Phaser.Input.Keyboard.Key;
   private keySkillTwo!: Phaser.Input.Keyboard.Key;
+  private keySkillThree!: Phaser.Input.Keyboard.Key;
   private keyUltimate!: Phaser.Input.Keyboard.Key;
   private keyOne!: Phaser.Input.Keyboard.Key;
   private keyTwo!: Phaser.Input.Keyboard.Key;
@@ -56,6 +59,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private isDroppingThrough = false;
   private isInvincible = false;
   private isDead = false;
+  private skillThreeUnlocked = false;
   private hurtTimer = 0;
   private dashTimer = 0;
   private isDoubleJumpTinted = false;
@@ -84,6 +88,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private combat?: ClassCombat;
   private readonly status = new StatusEffectManager((type, potency) => {
     if (type === 'regen') this.healSelf(potency);
+    else if (type === 'poison' || type === 'burn') this.takeDotDamage(potency);
   });
   private readonly inventory = new Inventory(INITIAL_INVENTORY);
 
@@ -119,6 +124,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.keyShift = kb.addKey(codes.SHIFT);
       this.keySkillOne = kb.addKey(codes[SKILL_KEYS.skillOne]);
       this.keySkillTwo = kb.addKey(codes[SKILL_KEYS.skillTwo]);
+      this.keySkillThree = kb.addKey(codes[SKILL_KEYS.skillThree]);
       this.keyUltimate = kb.addKey(codes[SKILL_KEYS.ultimate]);
       this.keyOne = kb.addKey(codes.ONE);
       this.keyTwo = kb.addKey(codes.TWO);
@@ -208,6 +214,43 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     return true;
   }
 
+  // ── 第二技能（C 鍵）解鎖 ─────────────────────────────
+
+  public isSkillUnlocked(slot: SkillSlot): boolean {
+    return slot !== 'skillThree' || this.skillThreeUnlocked;
+  }
+
+  /** 還原跨地圖保存的解鎖狀態（不扣金幣）。 */
+  public setSkillThreeUnlocked(unlocked: boolean) {
+    this.skillThreeUnlocked = Boolean(unlocked);
+  }
+
+  public getSkillThreeUnlocked(): boolean {
+    return this.skillThreeUnlocked;
+  }
+
+  public getGold(): number {
+    return this.inventory.getCount('gold');
+  }
+
+  /** 回傳尚無法學習的原因；已可學習時回傳 undefined。 */
+  public getSkillThreeBlockReason(): string | undefined {
+    if (this.skillThreeUnlocked) return '已學習';
+    if (this.level < SECOND_SKILL_UNLOCK_LEVEL) return `等級不足（需要 Lv.${SECOND_SKILL_UNLOCK_LEVEL}）`;
+    if (this.getGold() < SECOND_SKILL_GOLD_COST) return `金幣不足（需要 ${SECOND_SKILL_GOLD_COST}）`;
+    return undefined;
+  }
+
+  /** 達成等級並支付金幣後解鎖。 */
+  public learnSkillThree(): boolean {
+    if (this.isDead || this.getSkillThreeBlockReason() !== undefined) return false;
+    if (!this.inventory.remove('gold', SECOND_SKILL_GOLD_COST)) return false;
+    this.skillThreeUnlocked = true;
+    this.emit('skill-unlocked', 'skillThree');
+    this.emit('item-message', `學會了 ${this.getSkillName('skillThree')}！按 ${SKILL_KEYS.skillThree} 施放`);
+    return true;
+  }
+
   public getSkillName(slot: SkillSlot): string {
     return getSkill(this.classDef, slot).name;
   }
@@ -233,6 +276,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     const isGround = body.blocked.down;
+
+    if (this.status.isStunned()) {
+      this.combat?.interrupt();
+      this.hurtTimer = Math.max(0, this.hurtTimer - delta);
+      this.dashTimer = 0;
+      if (isGround) this.setVelocityX(0);
+      const lockedKeys = [
+        this.keySpace, this.cursors.up, this.keyW, this.keyShift, this.keySkillOne, this.keySkillTwo,
+        this.keySkillThree, this.keyUltimate, this.keyOne, this.keyTwo, this.keyThree, this.keyFour
+      ];
+      lockedKeys.forEach((key) => Phaser.Input.Keyboard.JustDown(key));
+      this.updateHpBar();
+      return;
+    }
 
     this.hurtTimer = Math.max(0, this.hurtTimer - delta);
     this.dashTimer = Math.max(0, this.dashTimer - delta);
@@ -276,6 +333,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const rollPressed = Phaser.Input.Keyboard.JustDown(this.keyShift);
     const skillOnePressed = Phaser.Input.Keyboard.JustDown(this.keySkillOne);
     const skillTwoPressed = Phaser.Input.Keyboard.JustDown(this.keySkillTwo);
+    const skillThreePressed = Phaser.Input.Keyboard.JustDown(this.keySkillThree);
     const ultimatePressed = Phaser.Input.Keyboard.JustDown(this.keyUltimate);
     const healthPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyOne);
     const manaPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyTwo);
@@ -294,6 +352,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     if (!isHurt && !this.isRolling) {
       if (skillOnePressed) this.useSkill('skillOne');
       else if (skillTwoPressed) this.useSkill('skillTwo');
+      else if (skillThreePressed) this.useSkill('skillThree');
       else if (ultimatePressed) this.useSkill('ultimate');
     }
 
@@ -327,19 +386,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   /** 滑鼠左鍵攻擊：朝滑鼠方向。回傳是否成功出招。 */
   public triggerAttackTowards(): boolean {
-    if (this.isDead || this.isRolling || this.hurtTimer > 0) return false;
+    if (this.isDead || this.isRolling || this.hurtTimer > 0 || this.status.isStunned()) return false;
     return this.useSkill('basic');
   }
 
   /** UI 技能按鈕使用與鍵盤相同的施放路徑。 */
   public activateSkill(slot: SkillSlot): boolean {
-    if (this.isDead || this.isRolling || this.hurtTimer > 0) return false;
+    if (this.isDead || this.isRolling || this.hurtTimer > 0 || this.status.isStunned()) return false;
     return this.useSkill(slot);
   }
 
   /** 自動尋敵朝指定目標施放普攻，不修改玩家滑鼠瞄準狀態。 */
   public triggerAttackAt(x: number, y: number): boolean {
-    if (this.isDead || this.isRolling || this.hurtTimer > 0) return false;
+    if (this.isDead || this.isRolling || this.hurtTimer > 0 || this.status.isStunned()) return false;
     this.aimOverride = { x, y };
     try {
       return this.useSkill('basic');
@@ -349,7 +408,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   public triggerRoll(): boolean {
-    if (this.isDead || this.isRolling || this.rollCooldownRemaining > 0 || this.hurtTimer > 0 || this.getIsCasting()) {
+    if (this.isDead || this.isRolling || this.rollCooldownRemaining > 0 || this.hurtTimer > 0 || this.getIsCasting() || this.status.isStunned()) {
       return false;
     }
     this.performRoll();
@@ -391,6 +450,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   private useSkill(slot: SkillSlot): boolean {
     if (this.isDead || !this.combat || this.combat.isCasting()) return false;
+    if (!this.isSkillUnlocked(slot)) {
+      this.emit('item-message', `${getSkill(this.classDef, slot).name} 尚未學習（Lv.${SECOND_SKILL_UNLOCK_LEVEL} 可於技能面板解鎖）`);
+      return false;
+    }
     if (this.combat.getCooldownRemaining(slot) > 0) return false;
     const skill = getSkill(this.classDef, slot);
     if (this.mp < skill.mpCost) {
@@ -515,6 +578,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     switch (action) {
       case 'skillOne':
       case 'skillTwo':
+      case 'skillThree':
       case 'ultimate':
         return this.combat?.getCooldownRemaining(action) ?? 0;
       case 'healthPotion':
@@ -719,6 +783,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.invincibilityTimer = undefined;
       this.updateTint();
     });
+  }
+
+  /** 持續傷害（毒氣／灼燒）：不觸發無敵、擊退或打斷。 */
+  private takeDotDamage(amount: number) {
+    if (this.isDead || amount <= 0) return;
+    this.hp = Math.max(0, this.hp - Math.round(amount));
+    this.emit('hp-changed', this.hp, this.maxHp);
+    if (this.hp <= 0) this.die();
   }
 
   private die() {

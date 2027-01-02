@@ -25,6 +25,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
   private projectiles: Phaser.Physics.Arcade.Group;
   private readonly status = new StatusEffectManager((type, potency) => {
     if (type === 'poison') this.takeDamage(potency, this.x, { knockback: 0, color: '#58d68d' });
+    else if (type === 'burn') this.takeDamage(potency, this.x, { knockback: 0, color: '#ff6b35' });
   });
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
@@ -59,11 +60,12 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     this.status.update(delta);
     if (!this.isAlive) return;
     this.updateHpBar();
+    this.updateStatusTint();
     if (this.isAttacking) return;
 
     // 減速 Debuff 會讓 BOSS 的攻擊準備時間變長
     this.attackCooldown -= delta * this.status.getSpeedMultiplier();
-    if (this.attackCooldown <= 0) {
+    if (this.attackCooldown <= 0 && !this.status.isStunned()) {
       this.beginAttack(player);
     }
   }
@@ -241,6 +243,16 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     });
   }
 
+  /** 狀態色提示：僅在未處於攻擊預警（自帶 tint）且未被受擊閃白時套用。 */
+  private updateStatusTint() {
+    if (this.isAttacking) return;
+    if (this.status.has('stun')) this.setTint(0xf9e79f);
+    else if (this.status.has('burn')) this.setTint(0xff6b35);
+    else if (this.status.has('poison')) this.setTint(0x58d68d);
+    else if (this.status.has('weaken')) this.setTint(0xa569bd);
+    else this.clearTint();
+  }
+
   private finishAttack(cooldown: number) {
     this.isAttacking = false;
     this.attackCooldown = cooldown;
@@ -254,6 +266,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
   private die() {
     this.stateToken++;
     this.status.clear();
+    this.clearTint();
     this.isAlive = false;
     this.isAttacking = false;
     this.setVelocity(0, 0);
