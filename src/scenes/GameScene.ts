@@ -27,8 +27,8 @@ export class GameScene extends Phaser.Scene {
   private player!: Player;
   private solidPlatforms!: Phaser.Physics.Arcade.StaticGroup;
   private oneWayPlatforms!: Phaser.Physics.Arcade.StaticGroup;
-  private monsters!: Phaser.Physics.Arcade.Group;
-  private bosses!: Phaser.Physics.Arcade.Group;
+  private monsters?: Phaser.Physics.Arcade.Group;
+  private bosses?: Phaser.Physics.Arcade.Group;
   private boss?: Boss;
   private currentMap!: MapDefinition;
   private currentCharacterId: CharacterId = DEFAULT_CHARACTER_ID;
@@ -138,44 +138,48 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createPhysics() {
+    const monsters = this.monsters;
+    const bosses = this.bosses;
+    if (!monsters || !bosses) return;
+
     this.physics.add.collider(this.player, this.solidPlatforms);
     this.physics.add.collider(this.player, this.oneWayPlatforms, undefined, () => !this.player.getIsDroppingThrough(), this);
-    this.physics.add.collider(this.monsters, this.solidPlatforms);
-    this.physics.add.collider(this.monsters, this.oneWayPlatforms);
-    this.physics.add.collider(this.bosses, this.solidPlatforms);
-    this.physics.add.collider(this.bosses, this.oneWayPlatforms);
+    this.physics.add.collider(monsters, this.solidPlatforms);
+    this.physics.add.collider(monsters, this.oneWayPlatforms);
+    this.physics.add.collider(bosses, this.solidPlatforms);
+    this.physics.add.collider(bosses, this.oneWayPlatforms);
 
-    this.physics.add.overlap(this.player.getAttackHitbox(), this.monsters, (_attackBox, monsterObj) => {
+    this.physics.add.overlap(this.player.getAttackHitbox(), monsters, (_attackBox, monsterObj) => {
       const monster = monsterObj as Monster;
       if (monster.getIsAlive() && this.player.canHitTarget(monster)) monster.takeDamage(this.player.getAttackDamage(), this.player.x);
     });
-    this.physics.add.overlap(this.player.getSkillOneHitbox(), this.monsters, (_attackBox, monsterObj) => {
+    this.physics.add.overlap(this.player.getSkillOneHitbox(), monsters, (_attackBox, monsterObj) => {
       const monster = monsterObj as Monster;
       if (monster.getIsAlive() && this.player.canHitSkillOneTarget(monster)) monster.takeDamage(this.player.getSkillOneDamage(), this.player.x);
     });
-    this.physics.add.overlap(this.player.getUltimateHitbox(), this.monsters, (_attackBox, monsterObj) => {
+    this.physics.add.overlap(this.player.getUltimateHitbox(), monsters, (_attackBox, monsterObj) => {
       const monster = monsterObj as Monster;
       if (monster.getIsAlive() && this.player.canHitUltimateTarget(monster)) monster.takeDamage(this.player.getUltimateDamage(), this.player.x);
     });
-    this.physics.add.overlap(this.player, this.monsters, (_playerObj, monsterObj) => {
+    this.physics.add.overlap(this.player, monsters, (_playerObj, monsterObj) => {
       const monster = monsterObj as Monster;
       if (monster.getIsAlive()) this.player.takeDamage(10, monster.x);
     });
 
     if (!this.boss) return;
-    this.physics.add.overlap(this.player.getAttackHitbox(), this.bosses, (_attackBox, bossObj) => {
+    this.physics.add.overlap(this.player.getAttackHitbox(), bosses, (_attackBox, bossObj) => {
       const boss = bossObj as Boss;
       if (boss.getIsAlive() && this.player.canHitTarget(boss)) boss.takeDamage(this.player.getAttackDamage(), this.player.x);
     });
-    this.physics.add.overlap(this.player.getSkillOneHitbox(), this.bosses, (_attackBox, bossObj) => {
+    this.physics.add.overlap(this.player.getSkillOneHitbox(), bosses, (_attackBox, bossObj) => {
       const boss = bossObj as Boss;
       if (boss.getIsAlive() && this.player.canHitSkillOneTarget(boss)) boss.takeDamage(this.player.getSkillOneDamage(), this.player.x);
     });
-    this.physics.add.overlap(this.player.getUltimateHitbox(), this.bosses, (_attackBox, bossObj) => {
+    this.physics.add.overlap(this.player.getUltimateHitbox(), bosses, (_attackBox, bossObj) => {
       const boss = bossObj as Boss;
       if (boss.getIsAlive() && this.player.canHitUltimateTarget(boss)) boss.takeDamage(this.player.getUltimateDamage(), this.player.x);
     });
-    this.physics.add.overlap(this.player, this.bosses, (_playerObj, bossObj) => {
+    this.physics.add.overlap(this.player, bosses, (_playerObj, bossObj) => {
       const boss = bossObj as Boss;
       if (boss.getIsAlive()) this.player.takeDamage(boss.getContactDamage(), boss.x);
     });
@@ -227,9 +231,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createMonsters() {
+    if (!this.monsters) return;
     this.currentMap.monsterSpawns.forEach((spawn) => {
       const monster = new Monster(this, spawn.x, spawn.y, spawn.patrol);
-      this.monsters.add(monster);
+      this.monsters!.add(monster);
       monster.on('defeated', this.handleMonsterDefeated, this);
       // 加入群組會套用群組預設值：此處重設既有的物理屬性。
       monster.setCollideWorldBounds(true);
@@ -239,7 +244,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createBoss() {
-    if (!this.currentMap.bossSpawn) return;
+    if (!this.currentMap.bossSpawn || !this.bosses) return;
     const { x, y } = this.currentMap.bossSpawn;
     this.boss = new Boss(this, x, y);
     this.bosses.add(this.boss);
@@ -363,13 +368,30 @@ export class GameScene extends Phaser.Scene {
 
   private cleanup() {
     this.player?.off('died', this.handlePlayerDied, this);
-    this.monsters?.getChildren().forEach((monster) => {
-      (monster as Monster).off('defeated', this.handleMonsterDefeated, this);
-    });
+
+    if (this.monsters?.children?.entries) {
+      [...this.monsters.getChildren()].forEach((monster) => {
+        (monster as Monster).off('defeated', this.handleMonsterDefeated, this);
+      });
+      this.monsters.clear(true, true);
+    }
+    this.monsters = undefined;
+
     this.boss?.off('defeated', this.handleBossDefeated, this);
+    if (this.bosses?.children?.entries) {
+      [...this.bosses.getChildren()].forEach((boss) => {
+        (boss as Boss).off('defeated', this.handleBossDefeated, this);
+      });
+      this.bosses.clear(true, true);
+    }
+    this.boss = undefined;
+    this.bosses = undefined;
+
     this.input.keyboard?.off('keydown-R', this.handleRestartKey, this);
     this.portalKey = undefined;
     this.upKey = undefined;
     this.portalPrompt = undefined;
+    this.portals = [];
+    this.activePortal = undefined;
   }
 }

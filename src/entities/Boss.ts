@@ -121,10 +121,12 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
 
   public override destroy(fromScene?: boolean) {
     this.stateToken++;
-    this.hpBar.destroy();
+    this.hpBar?.destroy();
     this.telegraph?.destroy();
-    this.attackHitbox.destroy();
-    this.projectiles.clear(true, true);
+    this.attackHitbox?.destroy();
+    if (this.projectiles?.children) {
+      this.projectiles.clear(true, true);
+    }
     super.destroy(fromScene);
   }
 
