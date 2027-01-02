@@ -14,6 +14,7 @@ import {
 } from '../data/maps';
 import { Boss } from '../entities/Boss';
 import { Monster } from '../entities/Monster';
+import type { DropTableId } from '../data/drops';
 import { Player } from '../entities/Player';
 import type { InventorySnapshot } from '../systems/Inventory';
 import type { EquipmentSnapshot } from '../entities/Player';
@@ -55,6 +56,7 @@ export class GameScene extends Phaser.Scene {
   private solidPlatforms!: Phaser.Physics.Arcade.StaticGroup;
   private oneWayPlatforms!: Phaser.Physics.Arcade.StaticGroup;
   private monsters?: Phaser.Physics.Arcade.Group;
+  private monsterProjectiles?: Phaser.Physics.Arcade.Group;
   private bosses?: Phaser.Physics.Arcade.Group;
   private boss?: Boss;
   private currentMap!: MapDefinition;
@@ -135,6 +137,16 @@ export class GameScene extends Phaser.Scene {
     this.loot = new LootSystem(this, this.player, this.solidPlatforms, this.oneWayPlatforms);
 
     this.monsters = this.physics.add.group({ runChildUpdate: true });
+    this.monsterProjectiles = this.physics.add.group({ allowGravity: false });
+    if (!this.textures.exists('monster_orb_tex')) {
+      const orbG = this.make.graphics({ x: 0, y: 0 });
+      orbG.fillStyle(0xffffff, 0.95);
+      orbG.fillCircle(12, 12, 10);
+      orbG.lineStyle(2, 0xffffff, 1);
+      orbG.strokeCircle(12, 12, 10);
+      orbG.generateTexture('monster_orb_tex', 24, 24);
+      orbG.destroy();
+    }
     this.bosses = this.physics.add.group({ runChildUpdate: false });
     this.createMonsters();
     this.createBoss();
@@ -273,9 +285,18 @@ export class GameScene extends Phaser.Scene {
       const monster = monsterObj as Monster;
       // 攻擊命中後的怪物硬直不能同時造成接觸傷害，避免普通攻擊反讓玩家受擊。
       if (monster.getIsAlive() && !monster.getIsHitStunned() && !monster.getIsStunned()) {
-        this.player.takeDamage(CONSTANTS.MONSTER_ATTACK, monster.x);
+        this.player.takeDamage(monster.getContactDamage(), monster.x);
       }
     });
+
+    if (this.monsterProjectiles) {
+      this.physics.add.overlap(this.player, this.monsterProjectiles, (_playerObj, projectile) => {
+        const projectileSprite = projectile as Phaser.Physics.Arcade.Sprite;
+        const damage = Number(projectileSprite.getData('damage') ?? 0);
+        if (damage > 0) this.player.takeDamage(damage, projectileSprite.x);
+        projectileSprite.destroy();
+      });
+    }
 
     if (!this.boss) return;
     this.physics.add.overlap(this.player, bosses, (_playerObj, bossObj) => {
@@ -462,8 +483,11 @@ export class GameScene extends Phaser.Scene {
     this.currentMap.monsterSpawns.forEach((spawn) => {
       const monster = new Monster(this, spawn.x, spawn.y, spawn.patrol, 30, {
         respawn: this.currentMap.monsterRespawn,
-        elite: spawn.elite
+        elite: spawn.elite,
+        type: spawn.type
       });
+      monster.setTarget(this.player);
+      if (this.monsterProjectiles) monster.setProjectileGroup(this.monsterProjectiles);
       this.monsters!.add(monster);
       monster.on('defeated', this.handleMonsterDefeated, this);
       // 加入群組會套用群組預設值：此處重設既有的物理屬性。
@@ -681,12 +705,12 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('player-died');
   }
 
-  private handleMonsterDefeated(expReward: number, x: number, y: number) {
+  private handleMonsterDefeated(expReward: number, x: number, y: number, dropTableId: DropTableId = 'monster') {
     if (this.isChangingMap) return;
     this.killCount++;
     this.player.gainExp(expReward);
     this.showExpGain(x, y, expReward);
-    this.loot?.spawnFromTable('monster', x, y);
+    this.loot?.spawnFromTable(dropTableId, x, y);
     this.refreshPortalStates();
   }
 
@@ -735,6 +759,11 @@ export class GameScene extends Phaser.Scene {
       this.monsters.clear(true, true);
     }
     this.monsters = undefined;
+
+    if (this.monsterProjectiles?.children?.entries) {
+      this.monsterProjectiles.clear(true, true);
+    }
+    this.monsterProjectiles = undefined;
 
     this.boss?.shutdown?.();
     this.boss?.off('defeated', this.handleBossDefeated, this);

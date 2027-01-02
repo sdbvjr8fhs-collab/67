@@ -1,3 +1,5 @@
+import type { MonsterTypeId } from './monsters';
+
 export type MapId =
   | 'safe-zone'
   | 'training-ground'
@@ -20,6 +22,7 @@ export interface MonsterSpawnDefinition {
   y: number;
   patrol: number;
   elite?: boolean;
+  type?: MonsterTypeId;
 }
 
 export type PortalRequirement =
@@ -148,19 +151,19 @@ export const MAPS: Record<MapId, MapDefinition> = {
     ],
     monsterSpawns: [
       { x: 900, y: 1100, patrol: 110 },
-      { x: 1500, y: 1100, patrol: 110 },
-      { x: 2200, y: 1100, patrol: 110 },
+      { x: 1500, y: 1100, patrol: 110, type: 'razor-wolf' },
+      { x: 2200, y: 1100, patrol: 110, type: 'razor-wolf' },
       { x: 500, y: 1000, patrol: 100 },
-      { x: 1800, y: 1000, patrol: 110 },
+      { x: 1800, y: 1000, patrol: 110, type: 'razor-wolf' },
       { x: 800, y: 894, patrol: 100 },
       { x: 1450, y: 894, patrol: 110 },
       { x: 2100, y: 894, patrol: 100 },
       { x: 1100, y: 788, patrol: 100 },
       { x: 1750, y: 788, patrol: 100 },
       { x: 800, y: 682, patrol: 90 },
-      { x: 1450, y: 682, patrol: 90 },
-      { x: 2100, y: 682, patrol: 90 },
-      { x: 1070, y: 576, patrol: 60 },
+      { x: 1450, y: 682, patrol: 90, type: 'arcane-wisp' },
+      { x: 2100, y: 682, patrol: 90, type: 'arcane-wisp' },
+      { x: 1070, y: 576, patrol: 60, type: 'arcane-wisp' },
       { x: 1800, y: 576, patrol: 100 }
     ],
     portals: [
@@ -192,10 +195,10 @@ export const MAPS: Record<MapId, MapDefinition> = {
     ],
     monsterSpawns: [
       { x: 700, y: 890, patrol: 120 },
-      { x: 1100, y: 890, patrol: 120 },
-      { x: 1600, y: 890, patrol: 120 },
+      { x: 1100, y: 890, patrol: 120, type: 'razor-wolf' },
+      { x: 1600, y: 890, patrol: 120, type: 'razor-wolf' },
       { x: 950, y: 700, patrol: 80 },
-      { x: 1750, y: 700, patrol: 80 },
+      { x: 1750, y: 700, patrol: 80, type: 'arcane-wisp' },
       { x: 2100, y: 800, patrol: 70 }
     ],
     portals: [
@@ -230,15 +233,15 @@ export const MAPS: Record<MapId, MapDefinition> = {
     ],
     monsterSpawns: [
       // 下路
-      { x: 600, y: 890, patrol: 130 },
+      { x: 600, y: 890, patrol: 130, type: 'razor-wolf' },
       { x: 1000, y: 890, patrol: 130 },
-      { x: 1500, y: 890, patrol: 120 },
+      { x: 1500, y: 890, patrol: 120, type: 'razor-wolf' },
       { x: 450, y: 800, patrol: 80 },
-      { x: 900, y: 700, patrol: 80 },
-      { x: 1800, y: 700, patrol: 80 },
+      { x: 900, y: 700, patrol: 80, type: 'arcane-wisp' },
+      { x: 1800, y: 700, patrol: 80, type: 'arcane-wisp' },
       // 菁英
-      { x: 1900, y: 890, patrol: 130, elite: true },
-      { x: 1550, y: 496, patrol: 100, elite: true }
+      { x: 1900, y: 890, patrol: 130, type: 'stone-golem' },
+      { x: 1550, y: 496, patrol: 100, type: 'elite-slime' }
     ],
     portals: [
       { id: 'D2-1', x: 120, y: 890, label: '安全區', targetMapId: 'safe-zone', targetSpawn: { x: 1090, y: 1090 } },

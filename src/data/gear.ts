@@ -125,6 +125,17 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
     resultId: 'forged-charm',
     materials: [{ itemId: 'monster-tooth', amount: 6 }, { itemId: 'enhance-stone', amount: 2 }],
     gold: 350
+  },
+  {
+    id: 'forge-core-armor',
+    resultId: 'core-forged-armor',
+    materials: [
+      { itemId: 'golem-core', amount: 3 },
+      { itemId: 'arcane-core', amount: 2 },
+      { itemId: 'wolf-fang', amount: 6 },
+      { itemId: 'enhance-stone', amount: 3 }
+    ],
+    gold: 900
   }
 
 ];

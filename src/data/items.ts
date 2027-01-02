@@ -7,7 +7,10 @@ export type ItemId = 'health-potion' | 'instant-health-potion' | 'mana-potion' |
   | 'oak-mace' | 'holy-scepter'
   | 'leather-armor' | 'iron-shield' | 'vitality-charm'
   | 'forged-blade' | 'forged-staff' | 'forged-pistol' | 'forged-knuckles'
-  | 'forged-dagger' | 'forged-scepter' | 'forged-armor' | 'forged-charm';
+  | 'forged-dagger' | 'forged-scepter' | 'forged-armor' | 'forged-charm'
+  | 'wolf-fang' | 'arcane-core' | 'golem-core' | 'abyss-heart'
+  | 'gale-fang-charm' | 'wisp-orb' | 'golem-plate' | 'abyss-crest'
+  | 'core-forged-armor';
 
 export type ItemShape = 'potion' | 'stone' | 'coin' | 'weapon' | 'armor' | 'charm';
 export type ItemRarity = 'common' | 'uncommon' | 'rare';
@@ -58,7 +61,10 @@ export const ITEM_IDS: ItemId[] = [
   'oak-mace', 'holy-scepter',
   'leather-armor', 'iron-shield', 'vitality-charm',
   'forged-blade', 'forged-staff', 'forged-pistol', 'forged-knuckles',
-  'forged-dagger', 'forged-scepter', 'forged-armor', 'forged-charm', 'gold'
+  'forged-dagger', 'forged-scepter', 'forged-armor', 'forged-charm',
+  'wolf-fang', 'arcane-core', 'golem-core', 'abyss-heart',
+  'gale-fang-charm', 'wisp-orb', 'golem-plate', 'abyss-crest',
+  'core-forged-armor', 'gold'
 ];
 
 export const ITEMS: Record<ItemId, ItemDefinition> = {
@@ -209,6 +215,47 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
     id: 'forged-charm', name: '鍛造護符', description: '工匠打造的精良護符。',
     color: 0x76d7c4, shape: 'charm', rarity: 'rare', category: 'equipment', sellPrice: 140,
     equipmentSlot: 'accessory', equipmentStats: { maxHp: 40, defense: 3 }, craftOnly: true
+  },
+  'wolf-fang': {
+    id: 'wolf-fang', name: '迅牙', description: '迅牙狼掉落的鋒利獠牙，可出售或用於工匠打造。',
+    color: 0xe67e22, shape: 'stone', rarity: 'uncommon', category: 'loot', sellPrice: 35
+  },
+  'arcane-core': {
+    id: 'arcane-core', name: '奧術核心', description: '凝聚奧術魔力的核心，可出售或用於工匠打造。',
+    color: 0xb084f0, shape: 'stone', rarity: 'rare', category: 'loot', sellPrice: 90
+  },
+  'golem-core': {
+    id: 'golem-core', name: '岩魔核心', description: '岩甲魔像的堅硬核心，可高價出售或用於工匠打造。',
+    color: 0xf39c12, shape: 'stone', rarity: 'rare', category: 'loot', sellPrice: 150
+  },
+  'abyss-heart': {
+    id: 'abyss-heart', name: '深淵之心', description: '深淵 Boss 掉落的珍稀心臟，可高價出售換取金幣。',
+    color: 0xd94f5c, shape: 'stone', rarity: 'rare', category: 'loot', sellPrice: 400
+  },
+  'gale-fang-charm': {
+    id: 'gale-fang-charm', name: '疾風狼牙墜飾', description: '攻速 +8%、暴擊率 +4%、最大 HP +20｜迅牙狼的專屬戰利品。',
+    color: 0xe67e22, shape: 'charm', rarity: 'rare', category: 'equipment', sellPrice: 220,
+    equipmentSlot: 'accessory', equipmentStats: { attackSpeed: 8, critRate: 4, maxHp: 20 }
+  },
+  'wisp-orb': {
+    id: 'wisp-orb', name: '奧術靈珠', description: '攻擊 +8、暴擊率 +6%｜奧術幽靈的專屬戰利品。',
+    color: 0xb084f0, shape: 'charm', rarity: 'rare', category: 'equipment', sellPrice: 260,
+    equipmentSlot: 'offhand', equipmentStats: { attack: 8, critRate: 6 }
+  },
+  'golem-plate': {
+    id: 'golem-plate', name: '岩魔重甲', description: '防禦 +20、最大 HP +60｜岩甲魔像的專屬戰利品。',
+    color: 0x7f8c8d, shape: 'armor', rarity: 'rare', category: 'equipment', sellPrice: 380,
+    equipmentSlot: 'armor', equipmentStats: { defense: 20, maxHp: 60 }
+  },
+  'abyss-crest': {
+    id: 'abyss-crest', name: '深淵王徽', description: '攻擊 +10、防禦 +6、最大 HP +50、暴擊率 +5%、攻速 +6%｜Boss 的專屬戰利品。',
+    color: 0xd94f5c, shape: 'charm', rarity: 'rare', category: 'equipment', sellPrice: 600,
+    equipmentSlot: 'accessory', equipmentStats: { attack: 10, defense: 6, maxHp: 50, critRate: 5, attackSpeed: 6 }
+  },
+  'core-forged-armor': {
+    id: 'core-forged-armor', name: '核心鍛造鎧', description: '防禦 +24、最大 HP +40｜以岩魔核心與奧術核心打造的頂級鎧甲。',
+    color: 0x5dade2, shape: 'armor', rarity: 'rare', category: 'equipment', sellPrice: 420,
+    equipmentSlot: 'armor', equipmentStats: { defense: 24, maxHp: 40 }, craftOnly: true
   },
   gold: {
     id: 'gold', name: '金幣', description: '冒險途中收集的通用貨幣。',
