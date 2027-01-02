@@ -114,7 +114,7 @@ export const MAPS: Record<MapId, MapDefinition> = {
     portals: [
       { x: 150, y: 690, label: '返回復活點（安全區）', targetMapId: 'safe-zone' }
     ],
-    bossSpawn: { x: 1770, y: 315 }
+    bossSpawn: { x: 1770, y: 680 }
   }
 };
 

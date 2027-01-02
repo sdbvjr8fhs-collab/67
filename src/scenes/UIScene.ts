@@ -15,6 +15,7 @@ export class UIScene extends Phaser.Scene {
   private mpText?: Phaser.GameObjects.Text;
   private pauseMenu?: Phaser.GameObjects.Container;
   private gameOverMenu?: Phaser.GameObjects.Container;
+  private clearMenu?: Phaser.GameObjects.Container;
   private isPauseMenuOpen = false;
 
   constructor() {
@@ -30,20 +31,35 @@ export class UIScene extends Phaser.Scene {
       throw new Error('UIScene requires a Player instance.');
     }
 
-    this.gameScene = this.scene.get('GameScene') as GameScene;
     this.isPauseMenuOpen = false;
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
+    this.clearMenu = undefined;
 
     this.createHud();
-    this.updateHud();
-    this.player.on('hp-changed', this.updateHud, this);
-    this.player.on('mp-changed', this.updateHud, this);
-    this.gameScene.events.on('player-died', this.showGameOver, this);
-    this.gameScene.events.on('player-revived', this.hideGameOver, this);
+    this.setPlayer(this.player);
 
     this.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
+  }
+
+  public setPlayer(player: Player) {
+    this.unbindGameEvents();
+    this.pauseMenu?.destroy();
+    this.gameOverMenu?.destroy();
+    this.clearMenu?.destroy();
+    this.pauseMenu = undefined;
+    this.gameOverMenu = undefined;
+    this.clearMenu = undefined;
+    this.isPauseMenuOpen = false;
+    this.player = player;
+    this.gameScene = this.scene.get('GameScene') as GameScene;
+    this.player.on('hp-changed', this.updateHud, this);
+    this.player.on('mp-changed', this.updateHud, this);
+    this.gameScene.events.on('player-died', this.showGameOver, this);
+    this.gameScene.events.on('dungeon-cleared', this.showDungeonClear, this);
+    this.updateHud();
+    this.scene.bringToTop();
   }
 
   private createHud() {
@@ -71,9 +87,9 @@ export class UIScene extends Phaser.Scene {
       this,
       CONSTANTS.GAME_WIDTH - 64,
       34,
-      '暫停',
+      '暫停（ESC）',
       () => this.showPauseMenu(),
-      104
+      132
     );
     pauseButton.setScrollFactor(0);
     pauseButton.setDepth(1001);
@@ -109,7 +125,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private handleEscape(event: KeyboardEvent) {
-    if (event.repeat || this.gameOverMenu) return;
+    if (event.repeat || this.gameOverMenu || this.clearMenu) return;
 
     if (this.isPauseMenuOpen) {
       this.hidePauseMenu();
@@ -119,14 +135,14 @@ export class UIScene extends Phaser.Scene {
   }
 
   private showPauseMenu() {
-    if (this.isPauseMenuOpen || this.gameOverMenu) return;
+    if (this.isPauseMenuOpen || this.gameOverMenu || this.clearMenu) return;
 
     this.isPauseMenuOpen = true;
     this.gameScene?.pauseGame();
     this.pauseMenu = this.createModal('暫停', [
       { label: '繼續遊戲', action: () => this.hidePauseMenu() },
       { label: '重新開始', action: () => this.gameScene?.restartLevel() },
-      { label: '退出', action: () => this.gameScene?.quitToTitle() }
+      { label: '退出回主畫面', action: () => this.gameScene?.quitToTitle() }
     ]);
   }
 
@@ -151,13 +167,20 @@ export class UIScene extends Phaser.Scene {
     this.gameOverMenu = this.createModal('結束\nGame Over', [
       { label: '復活', action: () => this.gameScene?.revivePlayer() },
       { label: '重新開始', action: () => this.gameScene?.restartLevel() },
-      { label: '退出', action: () => this.gameScene?.quitToTitle() }
+      { label: '退出回主畫面', action: () => this.gameScene?.quitToTitle() }
     ]);
   }
 
-  private hideGameOver() {
-    this.gameOverMenu?.destroy();
-    this.gameOverMenu = undefined;
+  private showDungeonClear() {
+    if (this.clearMenu) return;
+    this.isPauseMenuOpen = false;
+    this.pauseMenu?.destroy();
+    this.pauseMenu = undefined;
+    this.gameScene?.pauseGame();
+    this.clearMenu = this.createModal('副本通關！\nBOSS 已擊敗', [
+      { label: '返回安全區', action: () => this.gameScene?.returnToSafeZone() },
+      { label: '回主畫面', action: () => this.gameScene?.quitToTitle() }
+    ]);
   }
 
   private createModal(
@@ -207,10 +230,7 @@ export class UIScene extends Phaser.Scene {
 
   private cleanup() {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
-    this.player?.off('hp-changed', this.updateHud, this);
-    this.player?.off('mp-changed', this.updateHud, this);
-    this.gameScene?.events.off('player-died', this.showGameOver, this);
-    this.gameScene?.events.off('player-revived', this.hideGameOver, this);
+    this.unbindGameEvents();
 
     this.player = undefined;
     this.gameScene = undefined;
@@ -218,6 +238,14 @@ export class UIScene extends Phaser.Scene {
     this.mpText = undefined;
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
+    this.clearMenu = undefined;
     this.isPauseMenuOpen = false;
+  }
+
+  private unbindGameEvents() {
+    this.player?.off('hp-changed', this.updateHud, this);
+    this.player?.off('mp-changed', this.updateHud, this);
+    this.gameScene?.events.off('player-died', this.showGameOver, this);
+    this.gameScene?.events.off('dungeon-cleared', this.showDungeonClear, this);
   }
 }

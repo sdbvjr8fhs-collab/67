@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
+import { CHARACTERS, type CharacterDefinition } from '../data/characters';
 
 const HURT_STUN_DURATION = 250; // 受擊硬直時間 (毫秒)
-const MAX_MP = 100;
 const MP_REGEN_AMOUNT = 4;
 const MP_REGEN_INTERVAL = 1000;
 const HEALTH_POTION_AMOUNT = 30;
@@ -64,25 +64,32 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private facingRight = true;
   private hp = 100;
   private maxHp = 100;
-  private mp = MAX_MP;
-  private maxMp = MAX_MP;
+  private mp = 100;
+  private maxMp = 100;
   private mpRegenTimer = 0;
   private hpBar!: Phaser.GameObjects.Graphics;
   private invincibilityTimer?: Phaser.Time.TimerEvent;
   private stateVersion = 0;
+  private readonly character: CharacterDefinition;
 
-  constructor(scene: Phaser.Scene, x: number, y: number) {
-    if (!scene.textures.exists('player_tex')) {
+  constructor(scene: Phaser.Scene, x: number, y: number, character: CharacterDefinition = CHARACTERS['player-one']) {
+    const textureKey = `player_tex_${character.id}`;
+    if (!scene.textures.exists(textureKey)) {
       const g = scene.make.graphics({ x: 0, y: 0 });
-      g.fillStyle(0x3498db, 1);
+      g.fillStyle(character.primaryColor, 1);
       g.fillRect(0, 0, CONSTANTS.PLAYER_WIDTH, CONSTANTS.PLAYER_HEIGHT);
-      g.fillStyle(0xf1c40f, 1);
+      g.fillStyle(character.accentColor, 1);
       g.fillRect(10, 4, 20, 12);
-      g.generateTexture('player_tex', CONSTANTS.PLAYER_WIDTH, CONSTANTS.PLAYER_HEIGHT);
+      g.generateTexture(textureKey, CONSTANTS.PLAYER_WIDTH, CONSTANTS.PLAYER_HEIGHT);
       g.destroy();
     }
 
-    super(scene, x, y, 'player_tex');
+    super(scene, x, y, textureKey);
+    this.character = character;
+    this.hp = character.maxHp;
+    this.maxHp = character.maxHp;
+    this.mp = character.maxMp;
+    this.maxMp = character.maxMp;
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
@@ -149,11 +156,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (isHurt || this.isRolling) {
       // 受擊硬直與翻滾期間：不覆蓋既有水平速度，也不改變面向
     } else if (moveLeft) {
-      this.setVelocityX(-CONSTANTS.PLAYER_SPEED);
+      this.setVelocityX(-this.character.moveSpeed);
       this.facingRight = false;
       this.setFlipX(true);
     } else if (moveRight) {
-      this.setVelocityX(CONSTANTS.PLAYER_SPEED);
+      this.setVelocityX(this.character.moveSpeed);
       this.facingRight = true;
       this.setFlipX(false);
     } else {
@@ -482,11 +489,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   public getSkillOneDamage(): number {
-    return SKILL_ONE_DAMAGE;
+    return Math.round(SKILL_ONE_DAMAGE * this.character.skillOneMultiplier);
   }
 
   public getUltimateDamage(): number {
-    return ULTIMATE_DAMAGE;
+    return Math.round(ULTIMATE_DAMAGE * this.character.ultimateMultiplier);
+  }
+
+  public getAttackDamage(): number {
+    return Math.round(CONSTANTS.ATTACK_DAMAGE * this.character.attackMultiplier);
+  }
+
+  public getCharacter(): CharacterDefinition {
+    return this.character;
   }
 
   public takeDamage(amount: number, attackerX: number) {
