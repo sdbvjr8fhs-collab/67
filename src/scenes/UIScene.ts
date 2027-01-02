@@ -25,6 +25,11 @@ interface InventorySlotView {
   countText: Phaser.GameObjects.Text;
 }
 
+interface InventoryActionView {
+  button: Phaser.GameObjects.Container;
+  background: Phaser.GameObjects.Rectangle;
+}
+
 interface SkillSlotView {
   slot: SkillSlot | 'roll';
   background: Phaser.GameObjects.Arc;
@@ -59,6 +64,16 @@ const SHOP_PRICES: Partial<Record<ItemId, number>> = {
   'leather-armor': 90, 'iron-shield': 200, 'vitality-charm': 170
 };
 const INVENTORY_ITEMS = ITEM_IDS.filter((itemId) => itemId !== 'gold');
+type InventoryFilter = 'all' | 'consumables' | 'equipment' | 'materials';
+const INVENTORY_FILTERS: Array<{ id: InventoryFilter; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'consumables', label: '消耗品' },
+  { id: 'equipment', label: '裝備' },
+  { id: 'materials', label: '材料' }
+];
+const INVENTORY_PAGE_SIZE = 8;
+const UI_ITEM_COLORS: Partial<Record<ItemId, number>> = { 'berserk-potion': 0xb05cff };
+const UI_ITEM_STROKE_COLORS: Partial<Record<ItemId, number>> = { 'berserk-potion': 0xd7a1ff };
 const QUICK_SLOT_ITEMS: ItemId[] = [
   'health-potion', 'instant-health-potion', 'mana-potion', 'berserk-potion'
 ];
@@ -96,6 +111,16 @@ export class UIScene extends Phaser.Scene {
   private shopCategory: ShopCategory = 'consumables';
   private inventoryItemCounts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
   private inventoryActionTexts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
+  private inventoryActionViews: Partial<Record<ItemId, InventoryActionView[]>> = {};
+  private inventoryRows?: Phaser.GameObjects.Container;
+  private inventoryPageText?: Phaser.GameObjects.Text;
+  private inventoryPreviousButton?: Phaser.GameObjects.Container;
+  private inventoryNextButton?: Phaser.GameObjects.Container;
+  private inventoryInfoBackground?: Phaser.GameObjects.Rectangle;
+  private inventoryInfoText?: Phaser.GameObjects.Text;
+  private inventoryFilter: InventoryFilter = 'all';
+  private inventoryPage = 0;
+  private inventoryFilterButtons: Partial<Record<InventoryFilter, Phaser.GameObjects.Container>> = {};
   private hoverTooltip?: Phaser.GameObjects.Container;
   private skillSlots: SkillSlotView[] = [];
   private skillPanel?: Phaser.GameObjects.Container;
@@ -370,9 +395,10 @@ export class UIScene extends Phaser.Scene {
       const item = ITEMS[itemId];
       const x = baseX + index * (SLOT_SIZE + SLOT_GAP);
       const background = this.add.rectangle(0, 0, SLOT_SIZE, SLOT_SIZE, 0x000000, 0.7).setOrigin(0, 0);
-      background.setStrokeStyle(2, item.color, 0.9);
+      const itemColor = UI_ITEM_COLORS[itemId] ?? item.color;
+      background.setStrokeStyle(2, UI_ITEM_STROKE_COLORS[itemId] ?? itemColor, 0.9);
       const icon = this.add.graphics();
-      drawItemIcon(icon, itemId, SLOT_SIZE / 2, SLOT_SIZE / 2 - 6, 28);
+      drawItemIcon(icon, itemId, SLOT_SIZE / 2, SLOT_SIZE / 2 - 6, 28, itemColor);
       const countText = this.addUiText(SLOT_SIZE - 4, SLOT_SIZE - 3, '0', {
         fontSize: '14px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
         padding: { x: 2, y: 3 }
@@ -616,6 +642,10 @@ export class UIScene extends Phaser.Scene {
   }
 
   private showItemTooltip(itemId: ItemId, shopItem = false) {
+    if (this.inventoryPanelOpen && this.inventoryInfoText) {
+      this.showInventoryItemInfo(itemId);
+      return;
+    }
     const item = ITEMS[itemId];
     const details = [item.description];
     const stats = item.equipmentStats;
@@ -691,6 +721,7 @@ export class UIScene extends Phaser.Scene {
       slot.container.setAlpha(count > 0 ? 1 : 0.45);
     });
     INVENTORY_ITEMS.forEach((itemId) => this.inventoryItemCounts[itemId]?.setText(String(inventory.getCount(itemId))));
+    this.updateInventoryActionStates();
     this.inventoryGoldText?.setText(`金幣總數：${inventory.getCount('gold')}`);
     this.shopGoldText?.setText(`目前金幣：${inventory.getCount('gold')}`);
     Object.values(SHOP_ITEMS).flat().forEach((itemId: ShopItemId) =>
@@ -705,17 +736,13 @@ export class UIScene extends Phaser.Scene {
     const panelWidth = CONSTANTS.GAME_WIDTH - 24;
     const panelHeight = CONSTANTS.GAME_HEIGHT - 24;
     const centerX = CONSTANTS.GAME_WIDTH / 2;
-    const rowGap = 10;
-    const rowCount = Math.ceil(INVENTORY_ITEMS.length / 2);
-    const listHeight = rowCount * 50 + (rowCount - 1) * rowGap;
-    const firstRowY = Math.round(panelY + 118 + (panelHeight - 118 - listHeight) / 2 + 25);
     const panel = this.add.rectangle(
       panelX + panelWidth / 2,
       panelY + panelHeight / 2,
       panelWidth,
       panelHeight,
       0x17202a,
-      0.98
+      0.94
     ).setInteractive();
     panel.setStrokeStyle(3, 0xf1c40f, 1);
     panel.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
@@ -735,37 +762,122 @@ export class UIScene extends Phaser.Scene {
       { fontSize: '15px', padding: { x: 8, y: 8 } },
       38
     );
+    const filterButtons: Phaser.GameObjects.Container[] = [];
+    INVENTORY_FILTERS.forEach((filter, index) => {
+      const button = this.addUiButton(centerX - 225 + index * 150, 124, filter.label, () => {
+        this.inventoryFilter = filter.id;
+        this.inventoryPage = 0;
+        this.renderInventoryPage();
+      }, 132, { fontSize: '14px', padding: { x: 7, y: 7 } }, 38);
+      button.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+      button.on('pointerout', () => {
+        (button.list[0] as Phaser.GameObjects.Rectangle).setFillStyle(
+          this.inventoryFilter === filter.id ? 0x117864 : 0x2c3e50
+        );
+      });
+      this.inventoryFilterButtons[filter.id] = button;
+      filterButtons.push(button);
+    });
 
-    const rows: Phaser.GameObjects.GameObject[] = [];
-    INVENTORY_ITEMS.forEach((itemId, index) => {
+    this.inventoryPreviousButton = this.addUiButton(326, 462, '上一頁', () => {
+      this.inventoryPage = Math.max(0, this.inventoryPage - 1);
+      this.renderInventoryPage();
+    }, 94, { fontSize: '13px', padding: { x: 4, y: 5 } }, 32);
+    this.inventoryNextButton = this.addUiButton(474, 462, '下一頁', () => {
+      this.inventoryPage += 1;
+      this.renderInventoryPage();
+    }, 94, { fontSize: '13px', padding: { x: 4, y: 5 } }, 32);
+    this.inventoryPreviousButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.inventoryNextButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    this.inventoryPageText = this.addUiText(centerX, 462, '', {
+      fontSize: '13px', color: '#ffffff', fontStyle: 'bold', padding: { x: 4, y: 5 }
+    }).setOrigin(0.5);
+
+    this.inventoryInfoBackground = this.add.rectangle(centerX, 536, panelWidth - 36, 54, 0x101820, 0.98);
+    this.inventoryInfoBackground.setStrokeStyle(1, 0x607d8b, 1);
+    this.inventoryInfoText = this.addUiText(panelX + 36, 516, '將滑鼠移至物品可查看說明。', {
+      fontSize: '13px', color: '#ecf0f1', padding: { x: 4, y: 4 },
+      wordWrap: { width: panelWidth - 68 }, lineSpacing: 2
+    });
+    this.inventoryRows = this.add.container(0, 0);
+
+    panel.setDepth(1);
+    this.inventoryPanel = this.add.container(Math.round(panelX), Math.round(panelY), [
+      panel, title, this.inventoryGoldText, closeButton, ...filterButtons,
+      this.inventoryPreviousButton, this.inventoryPageText, this.inventoryNextButton,
+      this.inventoryInfoBackground, this.inventoryInfoText, this.inventoryRows
+    ]);
+    this.inventoryPanel.setScrollFactor(0).setDepth(INVENTORY_PANEL_DEPTH).setY(this.inventoryDrawerY(true)).setVisible(false);
+    this.inventoryFilter = 'all';
+    this.inventoryPage = 0;
+    this.renderInventoryPage();
+    this.updateInventoryHud();
+  }
+
+  private getFilteredInventoryItems(): ItemId[] {
+    if (this.inventoryFilter === 'all') return INVENTORY_ITEMS;
+    return INVENTORY_ITEMS.filter((itemId) => {
+      const item = ITEMS[itemId];
+      if (this.inventoryFilter === 'consumables') return item.category === 'consumable';
+      if (this.inventoryFilter === 'equipment') return item.category === 'equipment';
+      return item.category === 'material' || item.category === 'loot';
+    });
+  }
+
+  private renderInventoryPage() {
+    const inventoryRows = this.inventoryRows;
+    if (!inventoryRows) return;
+    inventoryRows.removeAll(true);
+    this.inventoryItemCounts = {};
+    this.inventoryActionTexts = {};
+    this.inventoryActionViews = {};
+
+    const filteredItems = this.getFilteredInventoryItems();
+    const pageCount = Math.max(1, Math.ceil(filteredItems.length / INVENTORY_PAGE_SIZE));
+    this.inventoryPage = Phaser.Math.Clamp(this.inventoryPage, 0, pageCount - 1);
+    const pageItems = filteredItems.slice(
+      this.inventoryPage * INVENTORY_PAGE_SIZE,
+      (this.inventoryPage + 1) * INVENTORY_PAGE_SIZE
+    );
+
+    pageItems.forEach((itemId, index) => {
       const item = ITEMS[itemId];
       const column = index % 2;
       const row = Math.floor(index / 2);
-      const cardX = centerX + (column === 0 ? -190 : 190);
-      const rowY = firstRowY + row * (50 + rowGap);
-      const background = this.add.rectangle(cardX, rowY, 366, 50, 0x263746, 1);
-      background.setStrokeStyle(1, item.color, 0.9);
+      const cardX = 210 + column * 380;
+      const rowY = 184 + row * 54;
+      const itemColor = UI_ITEM_COLORS[itemId] ?? item.color;
+      const background = this.add.rectangle(cardX, rowY, 366, 48, 0x263746, 1);
+      background.setStrokeStyle(1, UI_ITEM_STROKE_COLORS[itemId] ?? itemColor, 0.9);
       const icon = this.add.graphics();
-      drawItemIcon(icon, itemId, cardX - 160, rowY - 14, 24);
-      const name = this.addUiText(cardX - 140, rowY - 22, item.name, {
-        fontSize: '14px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 6, y: 6 }
+      drawItemIcon(icon, itemId, cardX - 160, rowY, 24, itemColor);
+      const name = this.addUiText(cardX - 140, rowY - 21, item.name, {
+        fontSize: '14px', color: RARITY_COLORS[item.rarity], fontStyle: 'bold', padding: { x: 5, y: 5 }
       });
-      const countText = this.addUiText(cardX + 166, rowY - 20, '0', {
-        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', align: 'right', padding: { x: 6, y: 7 }
+      const countText = this.addUiText(cardX + 22, rowY, '0', {
+        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', align: 'right', padding: { x: 4, y: 5 }
       }).setOrigin(1, 0.5);
       this.inventoryItemCounts[itemId] = countText;
 
-      background.setInteractive({ useHandCursor: Boolean(item.consumable) });
-      background.on('pointerover', () => this.showItemTooltip(itemId));
-      background.on('pointerout', () => this.hideTooltip());
-      background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-        pointer.event.stopPropagation();
-        if (pointer.button === 0 && item.consumable) this.player?.useItem(itemId);
-      });
+      background.setInteractive({ useHandCursor: true });
+      background.on('pointerover', () => this.showInventoryItemInfo(itemId));
+      background.on('pointerout', () => this.inventoryInfoText?.setText('將滑鼠移至物品可查看說明。'));
+      background.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+
+      const actionViews: InventoryActionView[] = [];
+      let useButton: Phaser.GameObjects.Container | undefined;
+      if (item.consumable) {
+        useButton = this.addUiButton(cardX + 72, rowY, '使用', () => {
+          this.player?.useItem(itemId);
+        }, 58, { fontSize: '13px', padding: { x: 3, y: 4 } }, 30);
+        useButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+        actionViews.push({ button: useButton, background: useButton.list[0] as Phaser.GameObjects.Rectangle });
+      }
+
       const actionLabel = item.equipmentSlot
         ? (this.player?.isEquipped(itemId) ? '卸下' : '裝備')
         : '全部出售';
-      const actionButton = this.addUiButton(cardX + 96, rowY + 11, actionLabel, () => {
+      const actionButton = this.addUiButton(cardX + (item.consumable ? 143 : item.equipmentSlot ? 98 : 126), rowY, actionLabel, () => {
         if (!this.player) return;
         if (item.equipmentSlot) {
           const success = this.player.isEquipped(itemId)
@@ -780,24 +892,76 @@ export class UIScene extends Phaser.Scene {
           if (!this.player.sellItem(itemId, amount)) this.showMessage('沒有可出售的道具');
           else this.showMessage(`出售 ${item.name} ×${amount}，獲得 ${item.sellPrice * amount} 金幣`);
         }
-      }, item.equipmentSlot ? 54 : 86, { fontSize: '14px', padding: { x: 3, y: 5 } }, 30);
+      }, item.equipmentSlot ? 62 : 86, { fontSize: '13px', padding: { x: 3, y: 4 } }, 30);
       actionButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
-      const sellButton = item.equipmentSlot
-        ? this.addUiButton(cardX + 153, rowY + 11, '出售', () => {
-            if (this.player?.sellItem(itemId)) this.showMessage(`出售 ${item.name}，獲得 ${item.sellPrice} 金幣`);
-            else this.showMessage('裝備中的物品不可出售');
-          }, 54, { fontSize: '14px', padding: { x: 3, y: 5 } }, 30)
-        : undefined;
-      sellButton?.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
       this.inventoryActionTexts[itemId] = actionButton.list[1] as Phaser.GameObjects.Text;
-      rows.push(background, icon, name, countText, actionButton);
-      if (sellButton) rows.push(sellButton);
+      actionViews.push({ button: actionButton, background: actionButton.list[0] as Phaser.GameObjects.Rectangle });
+
+      let sellButton: Phaser.GameObjects.Container | undefined;
+      if (item.equipmentSlot) {
+        sellButton = this.addUiButton(cardX + 158, rowY, '出售', () => {
+          if (this.player?.sellItem(itemId)) this.showMessage(`出售 ${item.name}，獲得 ${item.sellPrice} 金幣`);
+          else this.showMessage('裝備中的物品不可出售');
+        }, 54, { fontSize: '13px', padding: { x: 3, y: 4 } }, 30);
+        sellButton.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+        actionViews.push({ button: sellButton, background: sellButton.list[0] as Phaser.GameObjects.Rectangle });
+      }
+
+      inventoryRows.add([
+        background, icon, name, countText,
+        ...(useButton ? [useButton] : []), actionButton,
+        ...(sellButton ? [sellButton] : [])
+      ]);
+      this.inventoryActionViews[itemId] = actionViews;
     });
 
-    panel.setDepth(1);
-    this.inventoryPanel = this.add.container(Math.round(panelX), Math.round(panelY), [panel, title, this.inventoryGoldText, closeButton, ...rows]);
-    this.inventoryPanel.setScrollFactor(0).setDepth(INVENTORY_PANEL_DEPTH).setY(this.inventoryDrawerY(true)).setVisible(false);
-    this.updateInventoryHud();
+    this.inventoryPageText?.setText(`${this.inventoryPage + 1} / ${pageCount}`);
+    this.setInventoryNavigationButton(this.inventoryPreviousButton, this.inventoryPage > 0);
+    this.setInventoryNavigationButton(this.inventoryNextButton, this.inventoryPage < pageCount - 1);
+    this.inventoryInfoText?.setText('將滑鼠移至物品可查看說明。');
+    INVENTORY_FILTERS.forEach(({ id }) => {
+      const button = this.inventoryFilterButtons[id];
+      const buttonBackground = button?.list[0] as Phaser.GameObjects.Rectangle | undefined;
+      buttonBackground?.setFillStyle(id === this.inventoryFilter ? 0x117864 : 0x2c3e50);
+    });
+    this.updateInventoryActionStates();
+  }
+
+  private showInventoryItemInfo(itemId: ItemId) {
+    const item = ITEMS[itemId];
+    const count = this.player?.getInventory().getCount(itemId) ?? 0;
+    const stats = item.equipmentStats;
+    const bonuses = [
+      stats?.attack !== undefined ? `攻擊 +${stats.attack}` : '',
+      stats?.defense !== undefined ? `防禦 +${stats.defense}` : '',
+      stats?.maxHp !== undefined ? `最大 HP +${stats.maxHp}` : ''
+    ].filter(Boolean);
+    this.inventoryInfoText?.setText(
+      `${item.name} ×${count}｜${item.description}${bonuses.length ? `｜${bonuses.join('、')}` : ''}｜出售 ${item.sellPrice} 金幣`
+    );
+  }
+
+  private updateInventoryActionStates() {
+    const inventory = this.player?.getInventory();
+    if (!inventory) return;
+    Object.entries(this.inventoryActionViews).forEach(([itemId, views]) => {
+      const enabled = inventory.getCount(itemId as ItemId) > 0;
+      views?.forEach(({ button, background }) => {
+        if (enabled) button.setInteractive({ useHandCursor: true });
+        else button.disableInteractive();
+        button.setAlpha(enabled ? 1 : 0.46);
+        background.setFillStyle(enabled ? 0x2c3e50 : 0x55585b);
+        const label = button.list[1] as Phaser.GameObjects.Text;
+        label.setColor(enabled ? '#ffffff' : '#a0a0a0');
+      });
+    });
+  }
+
+  private setInventoryNavigationButton(button: Phaser.GameObjects.Container | undefined, enabled: boolean) {
+    if (!button) return;
+    if (enabled) button.setInteractive({ useHandCursor: true });
+    else button.disableInteractive();
+    button.setAlpha(enabled ? 1 : 0.45);
   }
 
   private toggleInventoryPanel() {
@@ -1045,6 +1209,14 @@ export class UIScene extends Phaser.Scene {
     this.inventoryToggleButton = undefined;
     this.inventoryItemCounts = {};
     this.inventoryActionTexts = {};
+    this.inventoryActionViews = {};
+    this.inventoryRows = undefined;
+    this.inventoryPageText = undefined;
+    this.inventoryPreviousButton = undefined;
+    this.inventoryNextButton = undefined;
+    this.inventoryInfoBackground = undefined;
+    this.inventoryInfoText = undefined;
+    this.inventoryFilterButtons = {};
     this.inventoryGoldText = undefined;
     this.inventoryPanelOpen = false;
     this.inventorySlots = [];

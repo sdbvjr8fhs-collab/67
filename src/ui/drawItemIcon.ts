@@ -7,9 +7,11 @@ export function drawItemIcon(
   itemId: ItemId,
   cx: number,
   cy: number,
-  size: number
+  size: number,
+  colorOverride?: number
 ) {
-  const { color, shape } = ITEMS[itemId];
+  const { color: itemColor, shape } = ITEMS[itemId];
+  const color = colorOverride ?? itemColor;
   const r = size / 2;
   graphics.lineStyle(2, 0xffffff, 0.9);
   graphics.fillStyle(color, 1);
