@@ -5,12 +5,7 @@ export type InventorySnapshot = Partial<Record<ItemId, number>>;
 
 /** 純邏輯道具欄。數量變動時發出 'changed'(itemId, count)。 */
 export class Inventory extends Phaser.Events.EventEmitter {
-  private counts: Record<ItemId, number> = {
-    'health-potion': 0,
-    'mana-potion': 0,
-    'enhance-stone': 0,
-    gold: 0
-  };
+  private counts: Record<ItemId, number> = Object.fromEntries(ITEM_IDS.map((id) => [id, 0])) as Record<ItemId, number>;
 
   constructor(initial: InventorySnapshot = {}) {
     super();

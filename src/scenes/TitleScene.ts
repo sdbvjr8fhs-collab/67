@@ -105,7 +105,7 @@ export class TitleScene extends Phaser.Scene {
     this.selectionText?.setText(`${def.name}｜HP ${def.maxHp} / MP ${def.maxMp}｜移速 ${def.moveSpeed}`);
     this.taglineText?.setText(def.tagline);
     this.skillText?.setText(
-      `普攻：${def.basicAttack.name}　U：${def.skillOne.name}　O：${def.skillTwo.name}　I：${def.ultimate.name}`
+      `普攻：${def.basicAttack.name}（Z／滑鼠左鍵）　Q：${def.skillOne.name}　E：${def.skillTwo.name}　R：${def.ultimate.name}`
     );
     const center = this.buttonCenters.get(this.selectedClassId);
     if (center && this.highlight) this.highlight.setPosition(center.x, center.y).setVisible(true);

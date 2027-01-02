@@ -37,7 +37,8 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     this.setBounce(0.08);
 
     const body = this.body as Phaser.Physics.Arcade.Body;
-    body.setSize(BOSS_WIDTH - 16, BOSS_HEIGHT - 8).setOffset(8, 8);
+    // 對齊貼圖中的身體與頭角外緣，讓碰撞箱中心與 104×96 視覺模型一致。
+    body.setSize(BOSS_WIDTH - 8, BOSS_HEIGHT - 8).setOffset(4, 4);
 
     this.hpBar = scene.add.graphics();
     this.attackHitbox = scene.physics.add.sprite(x, y, 'boss_slam_tex');

@@ -180,7 +180,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       castTime: 0,
       damage: 1.1,
       actions: [{
-        kind: 'projectile', count: 3, spreadDeg: 24, speed: 620, range: 340, radius: 8, pierce: 0,
+        kind: 'projectile', count: 1, spreadDeg: 0, speed: 620, range: 340, radius: 8, pierce: 0,
         texture: 'bullet', color: POISON_COLOR, size: 1.2, knockback: 0.3,
         onHit: [{ type: 'poison', duration: 5000, potency: 6, tickInterval: 1000 }]
       }]
@@ -312,8 +312,8 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       castTime: 0,
       damage: 1.6,
       actions: [{
-        kind: 'projectile', count: 3, spreadDeg: 22, speed: 1100, range: 800, radius: 5, pierce: 0,
-        texture: 'bullet', color: 0xf7dc6f, size: 1.1, knockback: 0.5
+        kind: 'projectile', count: 1, spreadDeg: 0, speed: 1100, range: 800, radius: 5, pierce: 0,
+        texture: 'bullet', color: 0xf7dc6f, size: 1.1, knockback: 0.5, repeat: 2, repeatInterval: 100
       }]
     },
     ultimate: {

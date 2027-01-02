@@ -15,6 +15,40 @@ export interface CombatTarget extends Phaser.Physics.Arcade.Sprite {
   applyStatus(def: StatusEffectDef): void;
 }
 
+export interface CombatTargetBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+}
+
+/** 優先採用 Arcade 實際碰撞箱，避免透明貼圖區域被誤判為可命中目標。 */
+export function getCombatTargetBounds(target: CombatTarget): CombatTargetBounds {
+  const body = target.body as Phaser.Physics.Arcade.Body | null;
+  if (body?.enable) {
+    return {
+      left: body.left,
+      right: body.right,
+      top: body.top,
+      bottom: body.bottom,
+      centerX: body.center.x,
+      centerY: body.center.y
+    };
+  }
+  const halfWidth = target.displayWidth / 2;
+  const halfHeight = target.displayHeight / 2;
+  return {
+    left: target.x - halfWidth,
+    right: target.x + halfWidth,
+    top: target.y - halfHeight,
+    bottom: target.y + halfHeight,
+    centerX: target.x,
+    centerY: target.y
+  };
+}
+
 export interface AimInfo {
   /** 由角色指向滑鼠世界座標的弧度。 */
   angle: number;

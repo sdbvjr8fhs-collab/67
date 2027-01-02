@@ -7,7 +7,7 @@ import type { StatusEffectDef } from '../StatusEffects';
 import { CastBar } from './CastBar';
 import { ProjectileSystem } from './ProjectileSystem';
 import { EffectLayer } from './SlashEffect';
-import type { AimInfo, AimProvider, CombatTarget } from './types';
+import { getCombatTargetBounds, type AimInfo, type AimProvider, type CombatTarget } from './types';
 
 /** 戰鬥控制器需要從玩家取得/操作的能力。 */
 export interface CombatOwner extends Phaser.GameObjects.Sprite {
@@ -188,7 +188,8 @@ export class ClassCombat {
     for (let i = 1; i <= repeats; i++) {
       this.pending.push({
         remaining: interval * i,
-        run: () => this.runActionOnce(action, damageScale, knockbackScale, this.getAim())
+        // 連射沿用本次施放時的瞄準方向，確保子彈平行射出。
+        run: () => this.runActionOnce(action, damageScale, knockbackScale, aim)
       });
     }
   }
@@ -218,10 +219,13 @@ export class ClassCombat {
 
     this.getTargets().forEach((target) => {
       if (!target.active || !target.getIsAlive()) return;
-      const dist = Phaser.Math.Distance.Between(x, y, target.x, target.y) - target.displayWidth / 2;
+      const bounds = getCombatTargetBounds(target);
+      const dx = Math.max(bounds.left - x, 0, x - bounds.right);
+      const dy = Math.max(bounds.top - y, 0, y - bounds.bottom);
+      const dist = Math.hypot(dx, dy);
       if (dist > action.range) return;
       if (!full && dist > 24) {
-        const diff = Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(x, y, target.x, target.y) - aim.angle);
+        const diff = Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(x, y, bounds.centerX, bounds.centerY) - aim.angle);
         if (Math.abs(diff) > half) return;
       }
       this.hit(target, damage, action.knockback * knockbackScale, action.onHit);
@@ -236,8 +240,10 @@ export class ClassCombat {
 
     this.getTargets().forEach((target) => {
       if (!target.active || !target.getIsAlive()) return;
-      const dist = Phaser.Math.Distance.Between(cx, cy, target.x, target.y) - target.displayWidth / 2;
-      if (dist > action.radius) return;
+      const bounds = getCombatTargetBounds(target);
+      const dx = Math.max(bounds.left - cx, 0, cx - bounds.right);
+      const dy = Math.max(bounds.top - cy, 0, cy - bounds.bottom);
+      if (Math.hypot(dx, dy) > action.radius) return;
       this.hit(target, damage, action.knockback * knockbackScale, action.onHit);
     });
   }

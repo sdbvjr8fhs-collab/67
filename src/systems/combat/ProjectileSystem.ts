@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { CombatTarget } from './types';
+import { getCombatTargetBounds, type CombatTarget } from './types';
 
 export type ProjectileTexture = 'dot' | 'bullet' | 'wave';
 
@@ -138,15 +138,17 @@ export class ProjectileSystem {
   }
 
   private segmentHitsTarget(state: ProjectileState, x: number, y: number, target: CombatTarget): boolean {
-    const halfW = target.displayWidth / 2 + state.spec.radius;
-    const halfH = target.displayHeight / 2 + state.spec.radius;
+    const bounds = getCombatTargetBounds(target);
     const length = Phaser.Math.Distance.Between(state.lastX, state.lastY, x, y);
     const steps = Math.max(1, Math.ceil(length / Math.max(4, state.spec.radius)));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const px = state.lastX + (x - state.lastX) * t;
       const py = state.lastY + (y - state.lastY) * t;
-      if (Math.abs(px - target.x) <= halfW && Math.abs(py - target.y) <= halfH) return true;
+      if (
+        px >= bounds.left - state.spec.radius && px <= bounds.right + state.spec.radius &&
+        py >= bounds.top - state.spec.radius && py <= bounds.bottom + state.spec.radius
+      ) return true;
     }
     return false;
   }

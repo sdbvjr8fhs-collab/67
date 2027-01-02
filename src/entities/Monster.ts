@@ -54,7 +54,8 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.setBounce(0.1);
 
     const body = this.body as Phaser.Physics.Arcade.Body;
-    body.setSize(CONSTANTS.MONSTER_WIDTH, CONSTANTS.MONSTER_HEIGHT);
+    // 史萊姆圖形從貼圖 y=10 開始；碰撞箱避開透明區並與可見形狀對齊。
+    body.setSize(CONSTANTS.MONSTER_WIDTH, CONSTANTS.MONSTER_HEIGHT - 10).setOffset(0, 10);
 
     this.hpBar = scene.add.graphics();
   }
@@ -206,6 +207,10 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
 
   public getIsAlive(): boolean {
     return this.isAlive;
+  }
+
+  public getIsHitStunned(): boolean {
+    return this.isHitStunned;
   }
 
   /** 有 Debuff 時以顏色提示（受擊閃白期間不覆蓋）。 */

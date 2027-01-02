@@ -7,6 +7,7 @@ import { Boss } from '../entities/Boss';
 import { Monster } from '../entities/Monster';
 import { Player } from '../entities/Player';
 import type { InventorySnapshot } from '../systems/Inventory';
+import type { EquipmentSnapshot } from '../entities/Player';
 import type { CombatTarget } from '../systems/combat/types';
 import { LootSystem } from '../systems/LootSystem';
 import { createGameText } from '../ui/createGameText';
@@ -20,6 +21,7 @@ interface GameSceneData {
   level?: number;
   exp?: number;
   inventory?: InventorySnapshot;
+  equipment?: EquipmentSnapshot;
 }
 
 interface PortalRuntime {
@@ -43,9 +45,9 @@ export class GameScene extends Phaser.Scene {
   private savedLevel?: number;
   private savedExp?: number;
   private savedInventory?: InventorySnapshot;
+  private savedEquipment?: EquipmentSnapshot;
   private loot?: LootSystem;
   private portalKey?: Phaser.Input.Keyboard.Key;
-  private upKey?: Phaser.Input.Keyboard.Key;
   private portalPrompt?: Phaser.GameObjects.Text;
   private portals: PortalRuntime[] = [];
   private activePortal?: PortalRuntime;
@@ -64,6 +66,7 @@ export class GameScene extends Phaser.Scene {
     this.savedLevel = Number.isFinite(data.level) ? data.level : undefined;
     this.savedExp = Number.isFinite(data.exp) ? data.exp : undefined;
     this.savedInventory = data.inventory && typeof data.inventory === 'object' ? data.inventory : undefined;
+    this.savedEquipment = data.equipment && typeof data.equipment === 'object' ? data.equipment : undefined;
     this.portals = [];
     this.activePortal = undefined;
     this.isChangingMap = false;
@@ -83,11 +86,12 @@ export class GameScene extends Phaser.Scene {
     if (this.savedLevel !== undefined && this.savedExp !== undefined) {
       this.player.setProgressionState(this.savedLevel, this.savedExp);
     }
-    if (this.savedHp !== undefined && this.savedMp !== undefined) {
-      this.player.setVitalState(this.savedHp, this.savedMp);
-    }
     if (this.savedInventory) {
       this.player.setInventoryState(this.savedInventory);
+    }
+    if (this.savedEquipment) this.player.restoreEquipment(this.savedEquipment);
+    if (this.savedHp !== undefined && this.savedMp !== undefined) {
+      this.player.setVitalState(this.savedHp, this.savedMp);
     }
     this.loot = new LootSystem(this, this.player, this.solidPlatforms, this.oneWayPlatforms);
 
@@ -104,8 +108,7 @@ export class GameScene extends Phaser.Scene {
     cam.startFollow(this.player, true, 0.1, 0.1);
 
     this.createMapHud();
-    this.portalKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.E);
-    this.upKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.UP);
+    this.portalKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.F);
     this.input.keyboard?.on('keydown-R', this.handleRestartKey, this);
     this.input.on('pointerdown', this.handlePointerDown, this);
 
@@ -130,7 +133,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   public revivePlayer() {
-    if (this.player.getIsDead()) this.restartAtSafeZone(true);
+    if (this.player.getIsDead()) this.reviveAtSafeZone();
   }
 
   public restartLevel() {
@@ -187,7 +190,10 @@ export class GameScene extends Phaser.Scene {
 
     this.physics.add.overlap(this.player, monsters, (_playerObj, monsterObj) => {
       const monster = monsterObj as Monster;
-      if (monster.getIsAlive()) this.player.takeDamage(10, monster.x);
+      // 攻擊命中後的怪物硬直不能同時造成接觸傷害，避免普通攻擊反讓玩家受擊。
+      if (monster.getIsAlive() && !monster.getIsHitStunned()) {
+        this.player.takeDamage(CONSTANTS.MONSTER_ATTACK, monster.x);
+      }
     });
 
     if (!this.boss) return;
@@ -277,7 +283,7 @@ export class GameScene extends Phaser.Scene {
         fontSize: '18px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
         padding: { x: 5, y: 7 }
       }).setOrigin(0.5);
-      const label = createGameText(this, definition.x, definition.y - 80, `${definition.label}\n按 E 或 ↑`, {
+      const label = createGameText(this, definition.x, definition.y - 80, `${definition.label}\\n按 F`, {
         fontSize: '13px', color: '#e8daef', backgroundColor: '#000000aa', align: 'center',
         padding: { x: 7, y: 6 }, lineSpacing: 3
       }).setOrigin(0.5);
@@ -306,9 +312,7 @@ export class GameScene extends Phaser.Scene {
     this.setActivePortal(portal);
     if (!this.activePortal) return false;
     const portalKeyJustDown = Boolean(this.portalKey && Phaser.Input.Keyboard.JustDown(this.portalKey));
-    const upKeyJustDown = Boolean(this.upKey && Phaser.Input.Keyboard.JustDown(this.upKey));
-    const pressed = portalKeyJustDown || upKeyJustDown;
-    if (pressed) {
+    if (portalKeyJustDown) {
       this.changeMap(this.activePortal.definition.targetMapId);
       return true;
     }
@@ -319,7 +323,7 @@ export class GameScene extends Phaser.Scene {
     if (this.activePortal === portal) return;
     this.activePortal = portal;
     if (!this.portalPrompt) return;
-    if (portal) this.portalPrompt.setText(`按 E 或 ↑：${portal.definition.label}`).setVisible(true);
+    if (portal) this.portalPrompt.setText(`按 F：${portal.definition.label}`).setVisible(true);
     else this.portalPrompt.setVisible(false);
   }
 
@@ -333,19 +337,28 @@ export class GameScene extends Phaser.Scene {
       mp: this.player.getMp(),
       level: this.player.getLevel(),
       exp: this.player.getExp(),
-      inventory: this.player.getInventory().snapshot()
+      inventory: this.player.getInventory().snapshot(),
+      equipment: this.player.getEquipment()
     });
   }
 
   private restartAtSafeZone(preserveProgression = false) {
     const progression = preserveProgression
-      ? { level: this.player.getLevel(), exp: this.player.getExp(), inventory: this.player.getInventory().snapshot() }
+      ? {
+          level: this.player.getLevel(), exp: this.player.getExp(),
+          inventory: this.player.getInventory().snapshot(), equipment: this.player.getEquipment()
+        }
       : {};
     this.scene.restart({ mapId: DEFAULT_MAP_ID, characterId: this.currentCharacterId, ...progression });
   }
 
   private handleRestartKey() {
-    if (this.player.getIsDead()) this.restartAtSafeZone(true);
+    if (this.player.getIsDead()) this.reviveAtSafeZone();
+  }
+
+  private reviveAtSafeZone() {
+    this.player.applyReviveExperiencePenalty();
+    this.restartAtSafeZone(true);
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) {
@@ -427,7 +440,6 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.off('keydown-R', this.handleRestartKey, this);
     this.input.off('pointerdown', this.handlePointerDown, this);
     this.portalKey = undefined;
-    this.upKey = undefined;
     this.portalPrompt = undefined;
     this.portals = [];
     this.activePortal = undefined;

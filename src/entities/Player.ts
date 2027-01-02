@@ -4,7 +4,7 @@ import {
   ADVANCEMENT_LEVEL, DEFAULT_CLASS_ID, getAdvancementOptions, getSkill, isPlayableClassId, PLAYABLE_CLASSES,
   type AdvancedClassId, type ClassDefinition, type SkillSlot
 } from '../data/classes';
-import { INITIAL_INVENTORY, ITEMS, type ItemId } from '../data/items';
+import { INITIAL_INVENTORY, ITEMS, ITEM_IDS, type EquipmentSlot, type ItemId } from '../data/items';
 import { Inventory, type InventorySnapshot } from '../systems/Inventory';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import { ClassCombat, type CombatOwner } from '../systems/combat/ClassCombat';
@@ -26,12 +26,13 @@ const ATTACK_GROWTH_PER_LEVEL = 3;
 
 /** 技能按鍵設定：想改按鍵只要改這裡。 */
 export const SKILL_KEYS = {
-  skillOne: 'U',
-  skillTwo: 'O',
-  ultimate: 'I'
+  skillOne: 'Q',
+  skillTwo: 'E',
+  ultimate: 'R'
 } as const;
 
 export type CooldownAction = 'skillOne' | 'skillTwo' | 'ultimate' | 'healthPotion' | 'manaPotion';
+export type EquipmentSnapshot = Partial<Record<EquipmentSlot, ItemId>>;
 
 export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -48,6 +49,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private keyUltimate!: Phaser.Input.Keyboard.Key;
   private keyOne!: Phaser.Input.Keyboard.Key;
   private keyTwo!: Phaser.Input.Keyboard.Key;
+  private keyThree!: Phaser.Input.Keyboard.Key;
+  private keyFour!: Phaser.Input.Keyboard.Key;
 
   private canDoubleJump = false;
   private isDroppingThrough = false;
@@ -60,6 +63,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private rollCooldown = false;
   private healthPotionCooldownRemaining = 0;
   private manaPotionCooldownRemaining = 0;
+  private readonly itemCooldowns: Partial<Record<ItemId, number>> = {};
+  private readonly equipment: EquipmentSnapshot = {};
   private facingRight = true;
   private hp = 100;
   private maxHp = 100;
@@ -115,6 +120,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.keyUltimate = kb.addKey(codes[SKILL_KEYS.ultimate]);
       this.keyOne = kb.addKey(codes.ONE);
       this.keyTwo = kb.addKey(codes.TWO);
+      this.keyThree = kb.addKey(codes.THREE);
+      this.keyFour = kb.addKey(codes.FOUR);
     }
   }
 
@@ -260,9 +267,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const ultimatePressed = Phaser.Input.Keyboard.JustDown(this.keyUltimate);
     const healthPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyOne);
     const manaPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyTwo);
+    const instantHealthPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyThree);
+    const berserkPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyFour);
 
     if (healthPotionPressed) this.useItem('health-potion');
-    if (manaPotionPressed) this.useItem('mana-potion');
+    if (manaPotionPressed) this.useItem('instant-health-potion');
+    if (instantHealthPotionPressed) this.useItem('mana-potion');
+    if (berserkPotionPressed) this.useItem('berserk-potion');
 
     if (rollPressed && !isHurt && !isCasting && !this.isRolling && !this.rollCooldown) {
       this.performRoll();
@@ -325,7 +336,76 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   /** 基礎傷害：(基礎攻擊 + 等級成長) × 職業攻擊力 × 攻擊提升 Buff。 */
   public getAttackBase(): number {
     const base = CONSTANTS.ATTACK_DAMAGE + (this.level - 1) * ATTACK_GROWTH_PER_LEVEL;
-    return base * this.classDef.attackPower * this.status.getDamageDealtMultiplier();
+    return (base * this.classDef.attackPower + this.getEquipmentStats().attack) * this.status.getDamageDealtMultiplier();
+  }
+
+  public getAttackPower(): number {
+    return this.getAttackBase();
+  }
+
+  public getDefense(): number {
+    return this.getEquipmentStats().defense;
+  }
+
+  public getEquipment(): EquipmentSnapshot {
+    return { ...this.equipment };
+  }
+
+  public restoreEquipment(snapshot: EquipmentSnapshot) {
+    const slots: EquipmentSlot[] = ['weapon', 'armor', 'offhand', 'accessory'];
+    slots.forEach((slot) => delete this.equipment[slot]);
+    slots.forEach((slot) => {
+      const itemId = snapshot[slot];
+      if (itemId && ITEMS[itemId]?.equipmentSlot === slot && this.inventory.has(itemId)) this.equipment[slot] = itemId;
+    });
+    this.applyLevelStats();
+    this.hp = Math.min(this.hp, this.maxHp);
+    this.emit('hp-changed', this.hp, this.maxHp);
+  }
+
+  public equipItem(itemId: ItemId): boolean {
+    const item = ITEMS[itemId];
+    if (!item.equipmentSlot || !item.equipmentStats || !this.inventory.has(itemId)) return false;
+    if (this.equipment[item.equipmentSlot] === itemId) return true;
+    const previousMaxHp = this.maxHp;
+    this.equipment[item.equipmentSlot] = itemId;
+    this.applyLevelStats();
+    this.hp = Math.min(this.maxHp, this.hp + (this.maxHp - previousMaxHp));
+    this.emit('hp-changed', this.hp, this.maxHp);
+    return true;
+  }
+
+  public unequipItem(slot: EquipmentSlot): boolean {
+    if (!this.equipment[slot]) return false;
+    const previousMaxHp = this.maxHp;
+    delete this.equipment[slot];
+    this.applyLevelStats();
+    this.hp = Math.min(this.hp, this.maxHp);
+    if (this.maxHp !== previousMaxHp) this.emit('hp-changed', this.hp, this.maxHp);
+    return true;
+  }
+
+  public isEquipped(itemId: ItemId): boolean {
+    return (Object.values(this.equipment) as Array<ItemId | undefined>).includes(itemId);
+  }
+
+  public sellItem(itemId: ItemId, amount = 1): boolean {
+    if (itemId === 'gold' || this.isEquipped(itemId) || !Number.isInteger(amount) || amount <= 0) return false;
+    const inventory = this.getInventory();
+    if (!inventory.remove(itemId, amount)) return false;
+    inventory.add('gold', ITEMS[itemId].sellPrice * amount);
+    return true;
+  }
+
+  private getEquipmentStats() {
+    return Object.values(this.equipment).reduce((total, itemId) => {
+      if (!itemId) return total;
+      const stats = ITEMS[itemId].equipmentStats;
+      if (stats?.attack) total.attack += stats.attack;
+      if (stats?.defense) total.defense += stats.defense;
+      if (stats?.maxHp) total.maxHp += stats.maxHp;
+      return total;
+    }, { attack: 0, defense: 0, maxHp: 0 });
   }
 
   public getMp(): number {
@@ -372,6 +452,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       case 'manaPotion':
         return this.manaPotionCooldownRemaining;
     }
+  }
+
+  public getItemCooldownRemaining(itemId: ItemId): number {
+    const effect = ITEMS[itemId].consumable;
+    if (effect?.kind === 'health') return this.healthPotionCooldownRemaining;
+    if (effect?.kind === 'mana') return this.manaPotionCooldownRemaining;
+    return this.itemCooldowns[itemId] ?? 0;
   }
 
   public getStatusSummary(): string {
@@ -429,6 +516,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private updateCooldowns(delta: number) {
     this.healthPotionCooldownRemaining = Math.max(0, this.healthPotionCooldownRemaining - delta);
     this.manaPotionCooldownRemaining = Math.max(0, this.manaPotionCooldownRemaining - delta);
+    ITEM_IDS.forEach((itemId) => {
+      this.itemCooldowns[itemId] = Math.max(0, (this.itemCooldowns[itemId] ?? 0) - delta);
+    });
   }
 
   public getInventory(): Inventory {
@@ -446,8 +536,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const effect = item.consumable;
     if (!effect) return false;
 
-    const isHealth = effect.hp !== undefined;
-    const cooldownRemaining = isHealth ? this.healthPotionCooldownRemaining : this.manaPotionCooldownRemaining;
+    const isHealth = effect.kind === 'health';
+    const isMana = effect.kind === 'mana';
+    const cooldownRemaining = this.getItemCooldownRemaining(itemId);
     if (!this.inventory.has(itemId)) {
       this.emit('item-message', `沒有${item.name}！`);
       return false;
@@ -456,7 +547,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.emit('item-message', `${item.name}冷卻中（${(cooldownRemaining / 1000).toFixed(1)} 秒）`);
       return false;
     }
-    if (isHealth ? this.hp >= this.maxHp : this.mp >= this.maxMp) {
+    if ((isHealth && this.hp >= this.maxHp) || (isMana && this.mp >= this.maxMp)) {
       this.emit('item-message', isHealth ? 'HP 已滿' : 'MP 已滿');
       return false;
     }
@@ -464,8 +555,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.inventory.remove(itemId);
     if (effect.hp) this.restoreHp(effect.hp);
     if (effect.mp) this.restoreMp(effect.mp);
+    if (effect.regen) this.status.apply({ type: 'regen', ...effect.regen });
+    effect.statuses?.forEach((status) => this.status.apply(status));
+    this.itemCooldowns[itemId] = effect.cooldown;
     if (isHealth) this.healthPotionCooldownRemaining = effect.cooldown;
-    else this.manaPotionCooldownRemaining = effect.cooldown;
+    if (isMana) this.manaPotionCooldownRemaining = effect.cooldown;
     return true;
   }
 
@@ -518,7 +612,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     // 受到攻擊（即使被護盾吸收）都會打斷讀條
     this.combat?.interrupt();
 
-    const reduced = rawAmount * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1);
+    const defenseMultiplier = 100 / (100 + this.getDefense());
+    const reduced = rawAmount * defenseMultiplier * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1);
     const amount = Math.round(this.status.absorb(reduced));
     if (this.status.getShield() <= 0) this.updateTint();
     if (amount <= 0) {
@@ -649,6 +744,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     return this.exp;
   }
 
+  /** 復活時只扣當前等級的經驗，不影響等級；回傳實際扣除量。 */
+  public applyReviveExperiencePenalty(): number {
+    const lost = Math.min(this.exp, Math.floor(this.exp * 0.1));
+    this.exp -= lost;
+    this.emit('exp-changed', this.exp, this.maxExp, this.level);
+    this.emit('item-message', lost > 0 ? `復活懲罰：失去 ${lost} EXP（10%）` : '復活懲罰：目前經驗不足 10，未扣除 EXP');
+    return lost;
+  }
+
   public getMaxExp(): number {
     return this.maxExp;
   }
@@ -747,7 +851,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   private applyLevelStats() {
     const levelBonus = this.level - 1;
-    this.maxHp = this.classDef.maxHp + levelBonus * MAX_HP_GROWTH_PER_LEVEL;
+    this.maxHp = this.classDef.maxHp + levelBonus * MAX_HP_GROWTH_PER_LEVEL + this.getEquipmentStats().maxHp;
     this.maxMp = this.classDef.maxMp + levelBonus * MAX_MP_GROWTH_PER_LEVEL;
     this.maxExp = INITIAL_MAX_EXP + levelBonus * MAX_EXP_GROWTH_PER_LEVEL;
   }
