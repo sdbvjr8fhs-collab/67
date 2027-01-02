@@ -83,9 +83,14 @@ export class UIScene extends Phaser.Scene {
   private gameScene?: GameScene;
   private hpText?: Phaser.GameObjects.Text;
   private mpText?: Phaser.GameObjects.Text;
+  private goldHudText?: Phaser.GameObjects.Text;
   private levelText?: Phaser.GameObjects.Text;
   private expText?: Phaser.GameObjects.Text;
   private combatStatusText?: Phaser.GameObjects.Text;
+  private instructionText?: Phaser.GameObjects.Text;
+  private instructionToggleButton?: Phaser.GameObjects.Container;
+  private hpBar?: Phaser.GameObjects.Graphics;
+  private mpBar?: Phaser.GameObjects.Graphics;
   private expBar?: Phaser.GameObjects.Graphics;
   private portraitSlot?: PortraitSlot;
   private portraitNameText?: Phaser.GameObjects.Text;
@@ -152,6 +157,11 @@ export class UIScene extends Phaser.Scene {
     this.inventoryToggleButton = undefined;
     this.inventoryPanelOpen = false;
     this.inventoryGoldText = undefined;
+    this.goldHudText = undefined;
+    this.instructionText = undefined;
+    this.instructionToggleButton = undefined;
+    this.hpBar = undefined;
+    this.mpBar = undefined;
     this.shopPanel = undefined;
     this.shopToggleButton = undefined;
     this.shopPanelOpen = false;
@@ -170,6 +180,7 @@ export class UIScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.on('keydown-B', this.handleInventoryKey, this);
     this.input.keyboard?.on('keydown-P', this.handleShopKey, this);
+    this.input.keyboard?.on('keydown-H', this.handleInstructionsKey, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
@@ -270,30 +281,8 @@ export class UIScene extends Phaser.Scene {
   }
 
   private createHud() {
-    const instructionText = this.addUiText(16, 16, [
-      '【 楓之谷風格 2D 橫向捲軸 MVP 原型 】',
-      '移動: WASD 或方向鍵',
-      '跳躍: W / 空白鍵 / 上方向鍵 (可二段跳)',
-      '下跳: S / 下方向鍵 + 跳躍鍵（穿透橘色單向平台）',
-      '攻擊: 滑鼠左鍵 / Z / Ctrl（朝滑鼠方向）',
-      `翻滾: Shift｜技能: Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜C ${this.player?.getSkillName('skillThree') ?? '特色技能'}（Lv.${SECOND_SKILL_UNLOCK_LEVEL}）｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
-      `補給: 1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水`,
-      '商店: P 或右上角「商店」按鈕',
-      '傳送門: 站在傳送門前按 F',
-      '暫停: ESC 或右上角按鈕'
-    ], {
-      fontSize: '14px',
-      color: '#ffffff',
-      backgroundColor: '#000000aa',
-      padding: { x: 10, y: 8 },
-      lineSpacing: 4,
-      wordWrap: { width: 490 }
-    });
-    instructionText.setScrollFactor(0);
-    instructionText.setDepth(1000);
-
     const pauseButton = this.addUiButton(
-      CONSTANTS.GAME_WIDTH - 64,
+      CONSTANTS.GAME_WIDTH - 70,
       34,
       '暫停（ESC）',
       () => this.showPauseMenu(),
@@ -303,7 +292,7 @@ export class UIScene extends Phaser.Scene {
     pauseButton.setDepth(1001);
 
     this.autoLockButton = this.addUiButton(
-      CONSTANTS.GAME_WIDTH - 228,
+      CONSTANTS.GAME_WIDTH - 230,
       34,
       '自動鎖敵：關',
       () => this.toggleAutoLock(),
@@ -313,14 +302,32 @@ export class UIScene extends Phaser.Scene {
     ).setScrollFactor(0).setDepth(1001);
 
     this.inventoryToggleButton = this.addUiButton(
-      16 + QUICK_SLOT_ITEMS.length * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP + 38,
-      CONSTANTS.GAME_HEIGHT - 12 - SLOT_SIZE / 2,
-      'B ▲',
+      CONSTANTS.GAME_WIDTH - 450,
+      34,
+      '背包 (B)',
       () => this.toggleInventoryPanel(),
-      52,
-      { fontSize: '14px', padding: { x: 4, y: 6 } },
-      SLOT_SIZE
-    ).setScrollFactor(0).setDepth(1006);
+      92,
+      { fontSize: '14px', padding: { x: 5, y: 6 } },
+      40
+    ).setScrollFactor(0).setDepth(1001);
+
+    this.instructionToggleButton = this.addUiButton(
+      76, 34, '說明 (H)', () => this.toggleInstructions(), 112,
+      { fontSize: '13px', padding: { x: 5, y: 6 } }, 34
+    ).setScrollFactor(0).setDepth(1001);
+
+    this.instructionText = this.addUiText(16, 136, [
+      '【楓之谷風格 2D 橫向捲軸】',
+      '移動：WASD / 方向鍵｜跳躍：W / 空白鍵 / ↑（可二段跳）',
+      '下跳：S / ↓ + 跳躍｜攻擊：滑鼠左鍵 / Z / Ctrl',
+      '方向：滑鼠左鍵 / Z / Ctrl 朝滑鼠；自動鎖敵時瞄準畫面內最近敵人',
+      `翻滾：Shift｜技能：Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜C ${this.player?.getSkillName('skillThree') ?? '特色技能'}（Lv.${SECOND_SKILL_UNLOCK_LEVEL}）｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
+      '補給：1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水',
+      '商店：P｜背包：B｜傳送門：站在門前按 F｜暫停：ESC'
+    ], {
+      fontSize: '12px', color: '#ffffff', backgroundColor: '#000000cc',
+      padding: { x: 8, y: 6 }, lineSpacing: 2, wordWrap: { width: 470 }
+    }).setScrollFactor(0).setDepth(1002).setVisible(false);
 
     this.shopToggleButton = this.addUiButton(
       CONSTANTS.GAME_WIDTH - 350,
@@ -332,34 +339,24 @@ export class UIScene extends Phaser.Scene {
       42
     ).setScrollFactor(0).setDepth(1001);
 
-    this.hpText = this.addUiText(CONSTANTS.GAME_WIDTH - 16, 68, '', {
-      fontSize: '17px',
-      color: '#2ecc71',
-      fontStyle: 'bold',
-      backgroundColor: '#000000aa',
-      padding: { x: 10, y: 8 }
-    });
-    this.hpText.setOrigin(1, 0);
-    this.hpText.setScrollFactor(0);
-    this.hpText.setDepth(1000);
+    this.hpText = this.addUiText(CONSTANTS.GAME_WIDTH - 240, 62, '', {
+      fontSize: '15px', color: '#ffffff', fontStyle: 'bold',
+      backgroundColor: '#000000aa', padding: { x: 6, y: 4 }
+    }).setScrollFactor(0).setDepth(1002);
+    this.hpBar = this.add.graphics().setScrollFactor(0).setDepth(1001);
 
-    this.mpText = this.addUiText(CONSTANTS.GAME_WIDTH - 16, 108, '', {
-      fontSize: '17px',
-      color: '#3498db',
-      fontStyle: 'bold',
-      backgroundColor: '#000000aa',
-      padding: { x: 10, y: 8 }
-    });
-    this.mpText.setOrigin(1, 0);
-    this.mpText.setScrollFactor(0);
-    this.mpText.setDepth(1000);
+    this.mpText = this.addUiText(CONSTANTS.GAME_WIDTH - 240, 103, '', {
+      fontSize: '15px', color: '#ffffff', fontStyle: 'bold',
+      backgroundColor: '#000000aa', padding: { x: 6, y: 4 }
+    }).setScrollFactor(0).setDepth(1002);
+    this.mpBar = this.add.graphics().setScrollFactor(0).setDepth(1001);
 
     this.portraitSlot = createPortraitSlot(
-      this, CONSTANTS.GAME_WIDTH - 270, 92, 56,
+      this, CONSTANTS.GAME_WIDTH - 270, 176, 56,
       this.player!.getCharacter().id, this.player!.getCharacter().primaryColor
     );
     this.portraitSlot.container.setScrollFactor(0).setDepth(1000);
-    this.portraitNameText = this.addUiText(CONSTANTS.GAME_WIDTH - 270, 132, this.player!.getCharacter().name, {
+    this.portraitNameText = this.addUiText(CONSTANTS.GAME_WIDTH - 270, 216, this.player!.getCharacter().name, {
       fontSize: '12px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
     }).setOrigin(0.5).setScrollFactor(0).setDepth(1000);
 
@@ -371,16 +368,21 @@ export class UIScene extends Phaser.Scene {
       padding: { x: 10, y: 6 }
     }).setOrigin(1, 0).setScrollFactor(0).setDepth(1000);
 
-    this.expText = this.addUiText(CONSTANTS.GAME_WIDTH - 16, 187, '', {
+    this.goldHudText = this.addUiText(16, 104, '', {
+      fontSize: '14px', color: '#f1c40f', fontStyle: 'bold',
+      backgroundColor: '#000000aa', padding: { x: 8, y: 5 }
+    }).setOrigin(0, 0).setScrollFactor(0).setDepth(1000);
+
+    this.expText = this.addUiText(CONSTANTS.GAME_WIDTH - 16, 200, '', {
       fontSize: '14px',
       color: '#ffffff',
       fontStyle: 'bold'
     }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(1002);
     this.expBar = this.add.graphics().setScrollFactor(0).setDepth(1001);
 
-    this.combatStatusText = this.addUiText(16, 224, '', {
+    this.combatStatusText = this.addUiText(16, 62, '', {
       fontSize: '13px', color: '#ffffff', backgroundColor: '#000000aa',
-      padding: { x: 6, y: 6 }, wordWrap: { width: 480 }
+      padding: { x: 6, y: 6 }
     }).setScrollFactor(0).setDepth(1000);
 
     this.createInventoryHud();
@@ -589,6 +591,19 @@ export class UIScene extends Phaser.Scene {
     );
   }
 
+  private toggleInstructions() {
+    if (this.isPauseMenuOpen || this.inventoryPanelOpen || this.shopPanelOpen || this.gameOverMenu || this.clearMenu) return;
+    const visible = !(this.instructionText?.visible ?? false);
+    this.instructionText?.setVisible(visible);
+    const buttonText = this.instructionToggleButton?.list[1] as Phaser.GameObjects.Text | undefined;
+    buttonText?.setText(visible ? '收合 (H)' : '說明 (H)');
+  }
+
+  private handleInstructionsKey(event: KeyboardEvent) {
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || this.isUiTextInputFocused()) return;
+    this.toggleInstructions();
+  }
+
   private updateItemTooltip() {
     if (!this.hoverTooltip?.active) return;
     const itemId = this.hoverTooltip.getData('itemId') as ItemId | undefined;
@@ -722,6 +737,7 @@ export class UIScene extends Phaser.Scene {
     });
     INVENTORY_ITEMS.forEach((itemId) => this.inventoryItemCounts[itemId]?.setText(String(inventory.getCount(itemId))));
     this.updateInventoryActionStates();
+    this.goldHudText?.setText(`金幣：${inventory.getCount('gold')}`);
     this.inventoryGoldText?.setText(`金幣總數：${inventory.getCount('gold')}`);
     this.shopGoldText?.setText(`目前金幣：${inventory.getCount('gold')}`);
     Object.values(SHOP_ITEMS).flat().forEach((itemId: ShopItemId) =>
@@ -984,7 +1000,7 @@ export class UIScene extends Phaser.Scene {
       duration: 220,
       ease: 'Cubic.Out'
     });
-    if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('B ▼');
+    if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('背包 (B)');
     this.scene.bringToTop();
   }
 
@@ -1011,7 +1027,7 @@ export class UIScene extends Phaser.Scene {
         this.inventoryPanel.setVisible(false);
       }
     }
-    if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('B ▲');
+    if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('背包 (B)');
     this.hideTooltip();
     if (wasOpen && !this.shopPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
       this.gameScene?.resumeGame();
@@ -1024,7 +1040,7 @@ export class UIScene extends Phaser.Scene {
       this.tweens.killTweensOf(this.inventoryPanel);
       this.inventoryPanel.setY(this.inventoryDrawerY(true)).setVisible(false);
     }
-    if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('B ▲');
+    if (this.inventoryToggleButton) (this.inventoryToggleButton.list[1] as Phaser.GameObjects.Text).setText('背包 (B)');
     this.hideTooltip();
     if (!this.shopPanelOpen && !this.isPauseMenuOpen && !this.advancementMenu && !this.gameOverMenu && !this.clearMenu) {
       this.gameScene?.resumeGame();
@@ -1244,6 +1260,7 @@ export class UIScene extends Phaser.Scene {
 
     this.hpText?.setText(`HP: ${this.player.getHp()} / ${this.player.getMaxHp()}`);
     this.mpText?.setText(`MP: ${this.player.getMp()} / ${this.player.getMaxMp()}`);
+    this.updateVitalBars();
     this.levelText?.setText(`LV.${this.player.getLevel()}`);
     this.expText?.setText(`EXP: ${this.player.getExp()} / ${this.player.getMaxExp()}`);
     this.updateExpBar();
@@ -1252,6 +1269,33 @@ export class UIScene extends Phaser.Scene {
     this.updateItemTooltip();
     this.refreshInventoryActions();
     this.updateAdvancementPrompt();
+  }
+
+  private updateVitalBars() {
+    if (!this.player) return;
+    const x = CONSTANTS.GAME_WIDTH - 240;
+    const width = 224;
+    const height = 12;
+    const drawBar = (
+      graphics: Phaser.GameObjects.Graphics | undefined,
+      y: number,
+      value: number,
+      maximum: number,
+      color: number
+    ) => {
+      if (!graphics) return;
+      const progress = Phaser.Math.Clamp(maximum > 0 ? value / maximum : 0, 0, 1);
+      graphics.clear();
+      graphics.fillStyle(0x000000, 0.78);
+      graphics.fillRect(x, y, width, height);
+      graphics.fillStyle(color, 1);
+      graphics.fillRect(x + 2, y + 2, (width - 4) * progress, height - 4);
+      graphics.lineStyle(1, 0xffffff, 0.8);
+      graphics.strokeRect(x, y, width, height);
+    };
+
+    drawBar(this.hpBar, 90, this.player.getHp(), this.player.getMaxHp(), 0xe74c3c);
+    drawBar(this.mpBar, 132, this.player.getMp(), this.player.getMaxMp(), 0x3498db);
   }
 
   private updateAdvancementPrompt() {
@@ -1516,6 +1560,7 @@ export class UIScene extends Phaser.Scene {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
     this.input.keyboard?.off('keydown-B', this.handleInventoryKey, this);
     this.input.keyboard?.off('keydown-P', this.handleShopKey, this);
+    this.input.keyboard?.off('keydown-H', this.handleInstructionsKey, this);
     this.unbindGameEvents();
     this.clearLevelUpFeedback();
     this.clearInventoryHud();
@@ -1527,9 +1572,14 @@ export class UIScene extends Phaser.Scene {
     this.gameScene = undefined;
     this.hpText = undefined;
     this.mpText = undefined;
+    this.goldHudText = undefined;
     this.levelText = undefined;
     this.expText = undefined;
     this.combatStatusText = undefined;
+    this.instructionText = undefined;
+    this.instructionToggleButton = undefined;
+    this.hpBar = undefined;
+    this.mpBar = undefined;
     this.expBar = undefined;
     this.portraitSlot = undefined;
     this.portraitNameText = undefined;

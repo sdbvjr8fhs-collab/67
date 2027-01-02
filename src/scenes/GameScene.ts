@@ -407,10 +407,15 @@ export class GameScene extends Phaser.Scene {
         fontSize: '18px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
         padding: { x: 5, y: 7 }
       }).setOrigin(0.5);
-      const label = createGameText(this, definition.x, definition.y - 80, `${definition.label}\\n按 F`, {
+      const label = createGameText(this, definition.x, definition.y - 80, `${definition.label}\n按 F`, {
         fontSize: '13px', color: '#e8daef', backgroundColor: '#000000aa', align: 'center',
-        padding: { x: 7, y: 6 }, lineSpacing: 3
+        padding: { x: 7, y: 6 }, lineSpacing: 3, wordWrap: { width: 180 }
       }).setOrigin(0.5);
+      label.setX(Phaser.Math.Clamp(
+        definition.x,
+        label.width / 2 + 8,
+        CONSTANTS.WORLD_WIDTH - label.width / 2 - 8
+      ));
       const visual = this.add.container(0, 0, [aura, ring, core, title, label]).setDepth(80);
       this.tweens.add({ targets: [aura, core], alpha: { from: 0.22, to: 0.8 }, scale: { from: 0.88, to: 1.12 }, duration: 720, yoyo: true, repeat: -1 });
       this.portals.push({ definition, visual, x: definition.x, y: definition.y - 35 });
