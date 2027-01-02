@@ -11,6 +11,7 @@ export interface ConsumableEffect {
 export interface ItemDefinition {
   id: ItemId;
   name: string;
+  description: string;
   color: number;
   shape: ItemShape;
   hotkey?: string; // 道具欄上顯示的快捷鍵
@@ -23,6 +24,7 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
   'health-potion': {
     id: 'health-potion',
     name: '生命藥水',
+    description: '恢復 30 點生命值。',
     color: 0xe74c3c,
     shape: 'potion',
     hotkey: '1',
@@ -31,6 +33,7 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
   'mana-potion': {
     id: 'mana-potion',
     name: '魔力藥水',
+    description: '恢復 35 點魔力值。',
     color: 0x3498db,
     shape: 'potion',
     hotkey: '2',
@@ -39,12 +42,14 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
   'enhance-stone': {
     id: 'enhance-stone',
     name: '強化材料',
+    description: '可用於強化裝備的材料。',
     color: 0x9b59b6,
     shape: 'stone'
   },
   gold: {
     id: 'gold',
     name: '金幣',
+    description: '冒險途中收集的通用貨幣。',
     color: 0xf1c40f,
     shape: 'coin'
   }
@@ -53,5 +58,6 @@ export const ITEMS: Record<ItemId, ItemDefinition> = {
 // 新遊戲的初始道具（方便實測）
 export const INITIAL_INVENTORY: Partial<Record<ItemId, number>> = {
   'health-potion': 3,
-  'mana-potion': 3
+  'mana-potion': 3,
+  gold: 100
 };

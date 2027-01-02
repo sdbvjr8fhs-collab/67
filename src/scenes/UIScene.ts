@@ -22,6 +22,14 @@ interface InventorySlotView {
 
 const SLOT_SIZE = 56;
 const SLOT_GAP = 8;
+const INVENTORY_PANEL_DEPTH = 1600;
+const SHOP_PANEL_DEPTH = 1700;
+const SHOP_ITEM_IDS: Exclude<ItemId, 'gold'>[] = ['health-potion', 'mana-potion', 'enhance-stone'];
+const SHOP_PRICES: Record<Exclude<ItemId, 'gold'>, number> = {
+  'health-potion': 25,
+  'mana-potion': 25,
+  'enhance-stone': 50
+};
 
 export class UIScene extends Phaser.Scene {
   private player?: Player;
@@ -41,6 +49,16 @@ export class UIScene extends Phaser.Scene {
   private isPauseMenuOpen = false;
   private inventorySlots: InventorySlotView[] = [];
   private messageText?: Phaser.GameObjects.Text;
+  private inventoryToggleButton?: Phaser.GameObjects.Container;
+  private inventoryPanel?: Phaser.GameObjects.Container;
+  private inventoryPanelOpen = false;
+  private inventoryPanelCounts: Partial<Record<ItemId, Phaser.GameObjects.Text>> = {};
+  private inventoryGoldText?: Phaser.GameObjects.Text;
+  private shopToggleButton?: Phaser.GameObjects.Container;
+  private shopPanel?: Phaser.GameObjects.Container;
+  private shopPanelOpen = false;
+  private shopItemCounts: Partial<Record<Exclude<ItemId, 'gold'>, Phaser.GameObjects.Text>> = {};
+  private shopGoldText?: Phaser.GameObjects.Text;
 
   constructor() {
     super('UIScene');
@@ -61,11 +79,22 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu = undefined;
     this.advancementMenu = undefined;
     this.advancementButton = undefined;
+    this.inventoryPanel = undefined;
+    this.inventoryToggleButton = undefined;
+    this.inventoryPanelOpen = false;
+    this.inventoryPanelCounts = {};
+    this.inventoryGoldText = undefined;
+    this.shopPanel = undefined;
+    this.shopToggleButton = undefined;
+    this.shopPanelOpen = false;
+    this.shopItemCounts = {};
+    this.shopGoldText = undefined;
 
     this.createHud();
     this.setPlayer(this.player);
 
     this.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
+    this.input.keyboard?.on('keydown-B', this.handleInventoryKey, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
@@ -81,6 +110,8 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu?.destroy();
     this.advancementMenu?.destroy();
     this.advancementButton?.destroy();
+    this.closeInventoryPanel();
+    this.closeShopPanel();
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
     this.clearMenu = undefined;
@@ -134,6 +165,28 @@ export class UIScene extends Phaser.Scene {
     pauseButton.setScrollFactor(0);
     pauseButton.setDepth(1001);
 
+    this.inventoryToggleButton = createMenuButton(
+      this,
+      CONSTANTS.GAME_WIDTH - 208,
+      34,
+      '背包（B）',
+      () => this.toggleInventoryPanel(),
+      116,
+      { fontSize: '16px', padding: { x: 8, y: 8 } },
+      42
+    ).setScrollFactor(0).setDepth(1001);
+
+    this.shopToggleButton = createMenuButton(
+      this,
+      CONSTANTS.GAME_WIDTH - 350,
+      34,
+      '商店',
+      () => this.toggleShopPanel(),
+      96,
+      { fontSize: '16px', padding: { x: 8, y: 8 } },
+      42
+    ).setScrollFactor(0).setDepth(1001);
+
     this.hpText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 68, '', {
       fontSize: '18px',
       color: '#2ecc71',
@@ -180,6 +233,8 @@ export class UIScene extends Phaser.Scene {
     }).setOrigin(0, 0).setScrollFactor(0).setDepth(1000);
 
     this.createInventoryHud();
+    this.createInventoryPanel();
+    this.createShopPanel();
   }
 
   private createInventoryHud() {
@@ -226,10 +281,199 @@ export class UIScene extends Phaser.Scene {
       slot.countText.setText(String(count));
       slot.container.setAlpha(count > 0 ? 1 : 0.45);
     });
+    ITEM_IDS.forEach((itemId) => this.inventoryPanelCounts[itemId]?.setText(String(inventory.getCount(itemId))));
+    this.inventoryGoldText?.setText(`金幣總數：${inventory.getCount('gold')}`);
+    this.shopGoldText?.setText(`目前金幣：${inventory.getCount('gold')}`);
+    SHOP_ITEM_IDS.forEach((itemId) => this.shopItemCounts[itemId]?.setText(`持有：${inventory.getCount(itemId)}`));
+  }
+
+  private createInventoryPanel() {
+    const centerX = CONSTANTS.GAME_WIDTH / 2;
+    const centerY = CONSTANTS.GAME_HEIGHT / 2;
+    const overlay = this.add.rectangle(
+      centerX,
+      centerY,
+      CONSTANTS.GAME_WIDTH,
+      CONSTANTS.GAME_HEIGHT,
+      0x000000,
+      0.55
+    ).setInteractive();
+    const panel = this.add.rectangle(centerX, centerY, 550, 458, 0x17202a, 0.98);
+    panel.setStrokeStyle(3, 0xf1c40f, 1);
+
+    const title = createGameText(this, centerX, centerY - 190, '背包', {
+      fontSize: '28px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 10, y: 12 }
+    }).setOrigin(0.5);
+    this.inventoryGoldText = createGameText(this, centerX - 220, centerY - 150, '', {
+      fontSize: '17px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 8, y: 8 }
+    }).setOrigin(0, 0.5);
+    const closeButton = createMenuButton(
+      this,
+      centerX + 220,
+      centerY - 190,
+      '關閉',
+      () => this.closeInventoryPanel(),
+      74,
+      { fontSize: '15px', padding: { x: 8, y: 8 } },
+      38
+    );
+
+    const rows: Phaser.GameObjects.GameObject[] = [];
+    ITEM_IDS.forEach((itemId, index) => {
+      const item = ITEMS[itemId];
+      const rowY = centerY - 98 + index * 70;
+      const background = this.add.rectangle(centerX, rowY, 502, 60, 0x263746, 1);
+      background.setStrokeStyle(1, item.color, 0.9);
+      const icon = this.add.graphics();
+      drawItemIcon(icon, itemId, centerX - 218, rowY, 30);
+      const name = createGameText(this, centerX - 184, rowY - 15, item.name, {
+        fontSize: '17px', color: '#ffffff', fontStyle: 'bold', padding: { x: 6, y: 7 }
+      });
+      const description = createGameText(this, centerX - 184, rowY + 8, item.description, {
+        fontSize: '13px', color: '#d5d8dc', padding: { x: 6, y: 7 }
+      });
+      const countText = createGameText(this, centerX + 218, rowY, '0', {
+        fontSize: '16px', color: '#ffffff', fontStyle: 'bold', align: 'right', padding: { x: 8, y: 8 }
+      }).setOrigin(1, 0.5);
+      this.inventoryPanelCounts[itemId] = countText;
+
+      if (item.consumable) {
+        background.setInteractive({ useHandCursor: true });
+        background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+          if (pointer.button === 0) this.player?.useItem(itemId);
+        });
+      }
+      rows.push(background, icon, name, description, countText);
+    });
+
+    this.inventoryPanel = this.add.container(0, 0, [overlay, panel, title, this.inventoryGoldText, closeButton, ...rows]);
+    this.inventoryPanel.setScrollFactor(0).setDepth(INVENTORY_PANEL_DEPTH).setVisible(false);
+    this.updateInventoryHud();
+  }
+
+  private toggleInventoryPanel() {
+    if (this.inventoryPanelOpen) {
+      this.closeInventoryPanel();
+      return;
+    }
+    if (this.isPauseMenuOpen || this.advancementMenu || this.gameOverMenu || this.clearMenu) return;
+    this.closeShopPanel();
+    this.inventoryPanelOpen = true;
+    this.inventoryPanel?.setVisible(true);
+    this.scene.bringToTop();
+  }
+
+  private closeInventoryPanel() {
+    this.inventoryPanelOpen = false;
+    this.inventoryPanel?.setVisible(false);
+  }
+
+  private handleInventoryKey(event: KeyboardEvent) {
+    if (event.repeat) return;
+    this.toggleInventoryPanel();
+  }
+
+  private createShopPanel() {
+    const centerX = CONSTANTS.GAME_WIDTH / 2;
+    const centerY = CONSTANTS.GAME_HEIGHT / 2;
+    const overlay = this.add.rectangle(centerX, centerY, CONSTANTS.GAME_WIDTH, CONSTANTS.GAME_HEIGHT, 0x000000, 0.6)
+      .setInteractive();
+    const panel = this.add.rectangle(centerX, centerY, 570, 382, 0x17202a, 0.98);
+    panel.setStrokeStyle(3, 0xf1c40f, 1);
+
+    const title = createGameText(this, centerX, centerY - 157, '道具商店', {
+      fontSize: '27px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 10, y: 12 }
+    }).setOrigin(0.5);
+    this.shopGoldText = createGameText(this, centerX - 246, centerY - 113, '', {
+      fontSize: '17px', color: '#f1c40f', fontStyle: 'bold', padding: { x: 8, y: 8 }
+    }).setOrigin(0, 0.5);
+    const closeButton = createMenuButton(
+      this,
+      centerX + 235,
+      centerY - 157,
+      '關閉',
+      () => this.closeShopPanel(),
+      76,
+      { fontSize: '15px', padding: { x: 8, y: 8 } },
+      38
+    );
+
+    const rows: Phaser.GameObjects.GameObject[] = [];
+    SHOP_ITEM_IDS.forEach((itemId, index) => {
+      const item = ITEMS[itemId];
+      const rowY = centerY - 57 + index * 80;
+      const background = this.add.rectangle(centerX, rowY, 530, 68, 0x263746, 1);
+      background.setStrokeStyle(1, item.color, 0.9);
+      const icon = this.add.graphics();
+      drawItemIcon(icon, itemId, centerX - 232, rowY, 32);
+      const name = createGameText(this, centerX - 198, rowY - 19, item.name, {
+        fontSize: '17px', color: '#ffffff', fontStyle: 'bold', padding: { x: 6, y: 7 }
+      });
+      const description = createGameText(this, centerX - 198, rowY + 5, item.description, {
+        fontSize: '13px', color: '#d5d8dc', padding: { x: 6, y: 7 }
+      });
+      const count = createGameText(this, centerX + 58, rowY, '', {
+        fontSize: '13px', color: '#aed6f1', padding: { x: 6, y: 7 }
+      }).setOrigin(0, 0.5);
+      this.shopItemCounts[itemId] = count;
+      const buyButton = createMenuButton(
+        this,
+        centerX + 192,
+        rowY,
+        `購買 ${SHOP_PRICES[itemId]} 金幣`,
+        () => this.buyShopItem(itemId),
+        132,
+        { fontSize: '13px', padding: { x: 7, y: 8 } },
+        42
+      );
+      rows.push(background, icon, name, description, count, buyButton);
+    });
+
+    this.shopPanel = this.add.container(0, 0, [overlay, panel, title, this.shopGoldText, closeButton, ...rows]);
+    this.shopPanel.setScrollFactor(0).setDepth(SHOP_PANEL_DEPTH).setVisible(false);
+    this.updateInventoryHud();
+  }
+
+  private toggleShopPanel() {
+    if (this.shopPanelOpen) {
+      this.closeShopPanel();
+      return;
+    }
+    if (this.isPauseMenuOpen || this.advancementMenu || this.gameOverMenu || this.clearMenu) return;
+    this.closeInventoryPanel();
+    this.shopPanelOpen = true;
+    this.shopPanel?.setVisible(true);
+    this.scene.bringToTop();
+  }
+
+  private closeShopPanel() {
+    this.shopPanelOpen = false;
+    this.shopPanel?.setVisible(false);
+  }
+
+  private buyShopItem(itemId: Exclude<ItemId, 'gold'>) {
+    const inventory = this.player?.getInventory();
+    const price = SHOP_PRICES[itemId];
+    if (!inventory || !inventory.has('gold', price)) {
+      this.showMessage('金幣不足');
+      return;
+    }
+    if (!inventory.remove('gold', price)) {
+      this.showMessage('金幣不足');
+      return;
+    }
+    inventory.add(itemId, 1);
+    this.showMessage(`購買成功：${ITEMS[itemId].name}`);
   }
 
   private showMessage(message: string) {
     if (!this.messageText) return;
+    const depth = this.shopPanelOpen
+      ? SHOP_PANEL_DEPTH + 1
+      : this.inventoryPanelOpen
+        ? INVENTORY_PANEL_DEPTH + 1
+        : 1003;
+    this.messageText.setDepth(depth);
     this.messageText.setText(message).setVisible(true).setAlpha(1);
     this.tweens.killTweensOf(this.messageText);
     this.tweens.add({
@@ -243,6 +487,20 @@ export class UIScene extends Phaser.Scene {
 
   private clearInventoryHud() {
     if (this.messageText) this.tweens.killTweensOf(this.messageText);
+    this.shopPanel?.destroy();
+    this.shopPanel = undefined;
+    this.shopToggleButton?.destroy();
+    this.shopToggleButton = undefined;
+    this.shopItemCounts = {};
+    this.shopGoldText = undefined;
+    this.shopPanelOpen = false;
+    this.inventoryPanel?.destroy();
+    this.inventoryPanel = undefined;
+    this.inventoryToggleButton?.destroy();
+    this.inventoryToggleButton = undefined;
+    this.inventoryPanelCounts = {};
+    this.inventoryGoldText = undefined;
+    this.inventoryPanelOpen = false;
     this.inventorySlots = [];
     this.messageText = undefined;
   }
@@ -284,6 +542,8 @@ export class UIScene extends Phaser.Scene {
 
   private showAdvancementMenu() {
     if (this.advancementMenu || !this.player || this.isPauseMenuOpen || this.gameOverMenu || this.clearMenu) return;
+    this.closeInventoryPanel();
+    this.closeShopPanel();
     const options = this.player.getAvailableAdvancements();
     if (options.length === 0) return;
 
@@ -408,6 +668,8 @@ export class UIScene extends Phaser.Scene {
   private showPauseMenu() {
     if (this.isPauseMenuOpen || this.gameOverMenu || this.clearMenu) return;
 
+    this.closeInventoryPanel();
+    this.closeShopPanel();
     this.isPauseMenuOpen = true;
     this.gameScene?.pauseGame();
     this.pauseMenu = this.createModal('暫停', [
@@ -430,6 +692,8 @@ export class UIScene extends Phaser.Scene {
 
   private showGameOver() {
     if (this.gameOverMenu) return;
+    this.closeInventoryPanel();
+    this.closeShopPanel();
 
     if (this.isPauseMenuOpen) {
       this.pauseMenu?.destroy();
@@ -446,6 +710,8 @@ export class UIScene extends Phaser.Scene {
 
   private showDungeonClear() {
     if (this.clearMenu) return;
+    this.closeInventoryPanel();
+    this.closeShopPanel();
     this.isPauseMenuOpen = false;
     this.pauseMenu?.destroy();
     this.pauseMenu = undefined;
@@ -530,6 +796,7 @@ export class UIScene extends Phaser.Scene {
 
   private cleanup() {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
+    this.input.keyboard?.off('keydown-B', this.handleInventoryKey, this);
     this.unbindGameEvents();
     this.clearLevelUpFeedback();
     this.clearInventoryHud();
