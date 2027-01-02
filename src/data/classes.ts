@@ -182,7 +182,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     maxHp: 90,
     maxMp: 100,
     moveSpeed: 290,
-    attackPower: 1,
+    attackPower: 1.08,
     tier: 'basic',
     advancements: ['warlock', 'assassin', 'thief', 'ninja'],
     basicAttack: {
@@ -190,7 +190,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 0,
       cooldown: 380,
       castTime: 0,
-      damage: 0.95,
+      damage: 1,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 640, range: 340, radius: 8, pierce: 0,
         texture: 'bullet', color: POISON_COLOR, size: 1, knockback: 0.3,
@@ -202,7 +202,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 12,
       cooldown: 2500,
       castTime: 0,
-      damage: 1.1,
+      damage: 1.3,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 620, range: 340, radius: 8, pierce: 0,
         texture: 'bullet', color: POISON_COLOR, size: 1.2, knockback: 0.3,
@@ -242,7 +242,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 45,
       cooldown: 16000,
       castTime: 0,
-      damage: 2.5,
+      damage: 3,
       actions: [{
         kind: 'area', radius: 210, maxDistance: 280, knockback: 0.4, color: 0x1e8449,
         onHit: [
@@ -271,7 +271,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 0,
       cooldown: 250,
       castTime: 220,
-      damage: 1.3,
+      damage: 1.4,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 540, range: 400, radius: 10, pierce: 0,
         texture: 'dot', color: 0x85c1e9, size: 0.7, knockback: 0.4
@@ -337,7 +337,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 0,
       cooldown: 480,
       castTime: 0,
-      damage: 1.5,
+      damage: 1.35,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 1150, range: 800, radius: 5, pierce: 0,
         texture: 'bullet', color: 0xf7dc6f, size: 1, knockback: 0.5
@@ -348,7 +348,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 14,
       cooldown: 3000,
       castTime: 0,
-      damage: 3,
+      damage: 2.7,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 1350, range: 1100, radius: 6, pierce: 2,
         texture: 'bullet', color: 0xf39c12, size: 1.5, knockback: 0.6
@@ -359,7 +359,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 16,
       cooldown: 4000,
       castTime: 0,
-      damage: 1.6,
+      damage: 1.5,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 1100, range: 800, radius: 5, pierce: 0,
         texture: 'bullet', color: 0xf7dc6f, size: 1.1, knockback: 0.5, repeat: 2, repeatInterval: 100
@@ -381,7 +381,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 40,
       cooldown: 14000,
       castTime: 0,
-      damage: 1.3,
+      damage: 1.2,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, jitterDeg: 6, speed: 1200, range: 900, radius: 5, pierce: 0,
         texture: 'bullet', color: 0xf5b041, size: 1.1, knockback: 0.3, repeat: 7, repeatInterval: 90
@@ -398,15 +398,15 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     maxHp: 130,
     maxMp: 120,
     moveSpeed: 240,
-    attackPower: 0.9,
+    attackPower: 1,
     tier: 'basic',
     advancements: ['knight', 'priest', 'exorcist', 'guardian-angel'],
     basicAttack: {
       name: '聖光彈',
       mpCost: 0,
-      cooldown: 500,
+      cooldown: 460,
       castTime: 0,
-      damage: 1.25,
+      damage: 1.4,
       actions: [{
         kind: 'projectile', count: 1, spreadDeg: 0, speed: 560, range: 340, radius: 10, pierce: 0,
         texture: 'dot', color: 0xfcf3cf, size: 0.7, knockback: 0.4
@@ -439,7 +439,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 28,
       cooldown: 11000,
       castTime: 0,
-      damage: 1.6,
+      damage: 2,
       actions: [{
         kind: 'area', radius: 130, maxDistance: 280, knockback: 0.5, color: 0xfcf3cf,
         onHit: [{ type: 'weaken', duration: 6000, potency: 0.35, mode: 'attack' }]
@@ -451,7 +451,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 50,
       cooldown: 25000,
       castTime: 0,
-      damage: 2,
+      damage: 2.5,
       actions: [{ kind: 'area', radius: 170, maxDistance: 0, knockback: 1.2, color: 0xf9e79f }],
       self: {
         color: 0xf9e79f,
@@ -471,27 +471,27 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     tagline: '攻擊距離最短、攻速最快，連擊附帶擊退',
     primaryColor: 0xc0392b,
     accentColor: 0xf5b041,
-    maxHp: 165,
+    maxHp: 150,
     maxMp: 70,
     moveSpeed: 300,
-    attackPower: 1.12,
+    attackPower: 1.04,
     tier: 'basic',
     advancements: ['martial-artist', 'chi-master', 'judo', 'rogue'],
     basicAttack: {
       name: '連環拳',
       mpCost: 0,
-      cooldown: 170,
+      cooldown: 220,
       castTime: 0,
       damage: 0.75,
       actions: [{ kind: 'arc', range: 70, arcDeg: 100, knockback: 0.5, color: 0xf5b041, slashScale: 0.85 }],
-      combo: { steps: 3, window: 600, finisherDamage: 1.5, finisherKnockback: 2.4 }
+      combo: { steps: 3, window: 600, finisherDamage: 1.25, finisherKnockback: 2.4 }
     },
     skillOne: {
       name: '衝拳',
       mpCost: 10,
       cooldown: 2500,
       castTime: 0,
-      damage: 2.6,
+      damage: 2.3,
       actions: [{ kind: 'arc', range: 110, arcDeg: 70, knockback: 2.6, color: 0xe74c3c, dash: 420 }]
     },
     skillTwo: {
@@ -499,7 +499,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 14,
       cooldown: 4000,
       castTime: 0,
-      damage: 1.3,
+      damage: 1.1,
       actions: [{
         kind: 'arc', range: 85, arcDeg: 110, knockback: 0.7, color: 0xf5b041, repeat: 2, repeatInterval: 110
       }]
@@ -520,7 +520,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
       mpCost: 35,
       cooldown: 14000,
       castTime: 0,
-      damage: 1.6,
+      damage: 1.5,
       actions: [{
         kind: 'arc', range: 125, arcDeg: 360, knockback: 1.2, color: 0xe67e22, repeat: 4, repeatInterval: 120
       }]
@@ -655,27 +655,27 @@ export const ADVANCED_CLASSES: Record<AdvancedClassId, AdvancedClassProfile> = {
 
   battlemage: { id: 'battlemage', name: '戰鬥法師', advancesFrom: 'mage', tagline: '縮短施法冷卻，以魔法支援近身作戰。', bonuses: { attackPower: 1.08, skillCooldown: 0.88, defense: 0.94 } },
   elementalist: { id: 'elementalist', name: '元素法師', advancesFrom: 'mage', tagline: '專精元素爆發，擁有更廣的法術覆蓋。', bonuses: { attackPower: 1.16, range: 1.16, skillCooldown: 1.08 } },
-  scholar: { id: 'scholar', name: '魔道學者', advancesFrom: 'mage', tagline: '精研魔道技巧，技能施放更加頻繁。', bonuses: { attackPower: 1.08, skillCooldown: 0.82, range: 1.06 } },
+  scholar: { id: 'scholar', name: '魔道學者', advancesFrom: 'mage', tagline: '精研魔道技巧，技能施放更加頻繁。', bonuses: { attackPower: 1.08, skillCooldown: 0.88, range: 1.06 } },
   summoner: { id: 'summoner', name: '召喚師', advancesFrom: 'mage', tagline: '讀條後以滑鼠左鍵指定位置，召喚四種各具特色的夥伴。', bonuses: { attackPower: 1.05, range: 1.22, defense: 0.95 } },
 
   mechanic: { id: 'mechanic', name: '機械師', advancesFrom: 'gunner', tagline: '強化連射節奏，以機械火力持續壓制。', bonuses: { attackPower: 1.08, attackSpeed: 1.15, skillCooldown: 0.94 } },
-  artillerist: { id: 'artillerist', name: '槍炮師', advancesFrom: 'gunner', tagline: '重火力遠程專家，攻擊範圍與威力兼備。', bonuses: { attackPower: 1.18, range: 1.18, attackSpeed: 0.9 } },
+  artillerist: { id: 'artillerist', name: '槍炮師', advancesFrom: 'gunner', tagline: '重火力遠程專家，攻擊範圍與威力兼備。', bonuses: { attackPower: 1.2, range: 1.18, attackSpeed: 0.92 } },
   sniper: { id: 'sniper', name: '神槍手', advancesFrom: 'gunner', tagline: '追求精準與暴擊，專攻遠距高傷害。', bonuses: { attackPower: 1.2, range: 1.2, moveSpeed: 0.96 } },
   'ammunition-expert': { id: 'ammunition-expert', name: '彈藥家', advancesFrom: 'gunner', tagline: '熟練彈藥技巧，兼具攻速與技能爆發。', bonuses: { attackPower: 1.1, attackSpeed: 1.1, skillCooldown: 0.92 } },
 
   knight: { id: 'knight', name: '騎士', advancesFrom: 'cleric', tagline: '堅實的前線守護者，大幅提升防禦能力。', bonuses: { attackPower: 1.08, defense: 0.78, moveSpeed: 1.04 } },
   priest: { id: 'priest', name: '牧師', advancesFrom: 'cleric', tagline: '專精治癒與支援，技能冷卻更加迅速。', bonuses: { attackPower: 1.04, defense: 0.9, skillCooldown: 0.86 } },
   exorcist: { id: 'exorcist', name: '驅魔師', advancesFrom: 'cleric', tagline: '以聖力強化攻勢，擁有更遠的打擊距離。', bonuses: { attackPower: 1.16, range: 1.15, defense: 0.92 } },
-  'guardian-angel': { id: 'guardian-angel', name: '守護天使', advancesFrom: 'cleric', tagline: '極致防護與穩定恢復，適合承受大量傷害。', bonuses: { attackPower: 1.02, defense: 0.7, moveSpeed: 1.03 } },
+  'guardian-angel': { id: 'guardian-angel', name: '守護天使', advancesFrom: 'cleric', tagline: '極致防護與穩定恢復，適合承受大量傷害。', bonuses: { attackPower: 1.02, defense: 0.74, moveSpeed: 1.03 } },
 
-  'martial-artist': { id: 'martial-artist', name: '拳法家', advancesFrom: 'fighter', tagline: '以迅猛拳法連擊敵人，攻速與威力俱佳。', bonuses: { attackPower: 1.12, attackSpeed: 1.15, moveSpeed: 1.06 } },
+  'martial-artist': { id: 'martial-artist', name: '拳法家', advancesFrom: 'fighter', tagline: '以迅猛拳法連擊敵人，攻速與威力俱佳。', bonuses: { attackPower: 1.12, attackSpeed: 1.1, moveSpeed: 1.06 } },
   'chi-master': { id: 'chi-master', name: '氣功師', advancesFrom: 'fighter', tagline: '將格鬥氣勁延伸至遠方，提升攻擊距離。', bonuses: { attackPower: 1.1, range: 1.22, skillCooldown: 0.96 } },
   judo: { id: 'judo', name: '柔道', advancesFrom: 'fighter', tagline: '擅長穩健近身制敵，防禦與控制兼備。', bonuses: { attackPower: 1.08, defense: 0.82, attackSpeed: 1.05 } },
-  rogue: { id: 'rogue', name: '流氓', advancesFrom: 'fighter', tagline: '不按常理出招，以高機動性搶攻制勝。', bonuses: { attackPower: 1.1, attackSpeed: 1.18, defense: 0.92 } },
+  rogue: { id: 'rogue', name: '流氓', advancesFrom: 'fighter', tagline: '不按常理出招，以高機動性搶攻制勝。', bonuses: { attackPower: 1.1, attackSpeed: 1.12, defense: 0.92 } },
 
   swordmaster: { id: 'swordmaster', name: '劍客', advancesFrom: 'swordsman', tagline: '精進劍術，攻擊力與斬擊範圍全面提升。', bonuses: { attackPower: 1.14, range: 1.1, attackSpeed: 1.06 } },
   'ghost-swordsman': { id: 'ghost-swordsman', name: '鬼劍士', advancesFrom: 'swordsman', tagline: '以詭譎劍勢牽制對手，技能冷卻更短。', bonuses: { attackPower: 1.08, skillCooldown: 0.88, range: 1.08 } },
-  berserker: { id: 'berserker', name: '狂劍士', advancesFrom: 'swordsman', tagline: '以猛烈攻勢換取高爆發傷害。', bonuses: { attackPower: 1.24, attackSpeed: 1.08, defense: 1.08 } },
+  berserker: { id: 'berserker', name: '狂劍士', advancesFrom: 'swordsman', tagline: '以猛烈攻勢換取高爆發傷害。', bonuses: { attackPower: 1.18, attackSpeed: 1.08, defense: 1.08 } },
   'magic-swordsman': { id: 'magic-swordsman', name: '魔劍士', advancesFrom: 'swordsman', tagline: '融合魔力與劍技，攻擊距離和技能效率兼備。', bonuses: { attackPower: 1.12, range: 1.12, skillCooldown: 0.94 } }
 };
 
@@ -696,7 +696,7 @@ for (const profile of Object.values(ADVANCED_CLASSES)) {
     maxHp: parent.maxHp,
     moveSpeed: Math.round(parent.moveSpeed * (bonuses.moveSpeed ?? 1)),
     attackPower: parent.attackPower * (bonuses.attackPower ?? 1),
-    basicAttack: scaleAttack(parent.basicAttack, skillCooldown / attackSpeed, range),
+    basicAttack: scaleAttack(parent.basicAttack, 1 / attackSpeed, range),
     skillOne: scaleAttack(parent.skillOne, skillCooldown, range),
     skillTwo: scaleAttack(parent.skillTwo, skillCooldown, range),
     skillThree: scaleAttack(parent.skillThree, skillCooldown, range),

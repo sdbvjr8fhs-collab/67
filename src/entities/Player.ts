@@ -1,6 +1,10 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import {
+  BRANCH_UNLOCK_LEVEL, BRANCHES, getBranchOptions, getBranchPassives, isBranchId, isBranchValidFor, resolveBranchClass,
+  type BranchDefinition, type BranchId
+} from '../data/branches';
+import {
   ADVANCEMENT_LEVEL, ADVANCED_CLASSES, DEFAULT_CLASS_ID, getAdvancementOptions, getSkill, isPlayableClassId, PLAYABLE_CLASSES,
   SECOND_SKILL_GOLD_COST, SECOND_SKILL_UNLOCK_LEVEL,
   type AdvancedClassId, type ClassDefinition, type ClassId, type SkillSlot
@@ -114,6 +118,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private levelUpText?: Phaser.GameObjects.Text;
   private stateVersion = 0;
   private classDef: ClassDefinition;
+  private branchId?: BranchId;
   private combat?: ClassCombat;
   private summonerSystem?: SummonerSystem;
   private readonly status = new StatusEffectManager((type, potency) => {
@@ -244,7 +249,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     const option = this.getAvailableAdvancements().find((candidate) => candidate.id === classId);
     if (!option || this.level < ADVANCEMENT_LEVEL) return false;
     this.classDef = PLAYABLE_CLASSES[classId];
-    (this.body as Phaser.Physics.Arcade.Body).setMaxVelocity(this.classDef.moveSpeed, 10000);
+    this.rebuildClassDef();
     this.setTexture(Player.ensureTexture(this.scene, this.classDef));
     const slots: EquipmentSlot[] = ['weapon', 'armor', 'offhand', 'accessory'];
     slots.forEach((slot) => {
@@ -264,6 +269,51 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.emit('hp-changed', this.hp, this.maxHp);
     this.emit('mp-changed', this.mp, this.maxMp);
     return true;
+  }
+
+  // ── 職業分支 ────────────────────────────────────────
+
+  public getBranchId(): BranchId | undefined {
+    return this.branchId;
+  }
+
+  public getBranch(): BranchDefinition | undefined {
+    return this.branchId ? BRANCHES[this.branchId] : undefined;
+  }
+
+  public getAvailableBranches(): BranchDefinition[] {
+    if (this.branchId || this.level < BRANCH_UNLOCK_LEVEL) return [];
+    return getBranchOptions(this.classDef.id);
+  }
+
+  public selectBranch(id: BranchId): boolean {
+    if (this.isDead) return false;
+    const option = this.getAvailableBranches().find((candidate) => candidate.id === id);
+    if (!option) return false;
+    const previousMaxHp = this.maxHp;
+    this.branchId = id;
+    this.rebuildClassDef();
+    this.applyLevelStats();
+    this.hp = Math.min(this.maxHp, this.hp + Math.max(0, this.maxHp - previousMaxHp));
+    this.mp = Math.min(this.mp, this.maxMp);
+    this.combat?.setClass(this.classDef);
+    this.emit('hp-changed', this.hp, this.maxHp);
+    this.emit('mp-changed', this.mp, this.maxMp);
+    this.emit('item-message', `職業分支：${option.name}`);
+    this.emit('branch-selected', id);
+    return true;
+  }
+
+  /** 換圖／復活還原用：僅在合法且與目前職業系相符時套用，不發事件也不補血。 */
+  public restoreBranch(id: unknown): void {
+    if (!isBranchId(id) || !isBranchValidFor(id, this.classDef.id)) return;
+    this.branchId = id;
+    this.rebuildClassDef();
+  }
+
+  private rebuildClassDef(): void {
+    this.classDef = resolveBranchClass(PLAYABLE_CLASSES[this.classDef.id], this.branchId);
+    (this.body as Phaser.Physics.Arcade.Body).setMaxVelocity(this.classDef.moveSpeed, 10000);
   }
 
   // ── 第二技能（C 鍵）解鎖 ─────────────────────────────
@@ -553,10 +603,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   // ── CombatOwner 介面 ────────────────────────────────
 
-  /** 基礎傷害：(基礎攻擊 + 等級成長) × 職業攻擊力 × 攻擊提升 Buff。 */
+  /** 基礎傷害：(基礎攻擊 + 等級成長) × 職業攻擊力 × 分支倍率 × 攻擊提升 Buff。 */
   public getAttackBase(): number {
     const base = CONSTANTS.ATTACK_DAMAGE + (this.level - 1) * ATTACK_GROWTH_PER_LEVEL;
-    return (base * this.classDef.attackPower + this.getEquipmentStats().attack) * this.status.getDamageDealtMultiplier();
+    const branchAtk = getBranchPassives(this.branchId).attackPower ?? 1;
+    return (base * this.classDef.attackPower * branchAtk + this.getEquipmentStats().attack) * this.status.getDamageDealtMultiplier();
   }
 
   public getAttackPower(): number {
@@ -621,11 +672,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   public getCritRate(): number {
-    return Math.min(CRIT_RATE_CAP, this.getEquipmentStats().critRate);
+    const bonus = getBranchPassives(this.branchId).critRatePct ?? 0;
+    return Math.min(CRIT_RATE_CAP, this.getEquipmentStats().critRate + bonus);
   }
 
   public getAttackSpeedBonus(): number {
-    return Math.min(ATTACK_SPEED_CAP, this.getEquipmentStats().attackSpeed);
+    const bonus = getBranchPassives(this.branchId).attackSpeedPct ?? 0;
+    return Math.min(ATTACK_SPEED_CAP, this.getEquipmentStats().attackSpeed + bonus);
   }
 
   public restoreEquipment(snapshot: EquipmentSnapshot) {
@@ -813,8 +866,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   public healSelf(amount: number) {
     if (this.isDead || amount <= 0) return;
+    const healPowerMul = getBranchPassives(this.branchId).healPowerMul ?? 1;
+    const scaledAmount = Math.round(amount * healPowerMul);
+    if (scaledAmount <= 0) return;
     const before = this.hp;
-    this.restoreHp(amount);
+    this.restoreHp(scaledAmount);
     const healed = this.hp - before;
     if (healed > 0) this.combat?.effects.floatText(this.x, this.y - 46, `+${Math.round(healed)}`, '#82e0aa', 16);
   }
@@ -1024,7 +1080,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.summonerSystem?.interrupt();
 
     const defenseMultiplier = 100 / (100 + this.getDefense());
-    const reduced = safeRawAmount * defenseMultiplier * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1);
+    const branchDamageTaken = getBranchPassives(this.branchId).damageTaken ?? 1;
+    const reduced = safeRawAmount * defenseMultiplier * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1) * branchDamageTaken;
     const actualDamage = Number.isFinite(reduced) ? Math.max(0, reduced) : 0;
     if (actualDamage <= 0) return;
 
@@ -1288,8 +1345,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
   private applyLevelStats() {
     const levelBonus = this.level - 1;
-    this.maxHp = this.classDef.maxHp + levelBonus * MAX_HP_GROWTH_PER_LEVEL + this.getEquipmentStats().maxHp;
-    this.maxMp = this.classDef.maxMp + levelBonus * MAX_MP_GROWTH_PER_LEVEL;
+    const passives = getBranchPassives(this.branchId);
+    const maxHpMul = passives.maxHpMul ?? 1;
+    const maxMpMul = passives.maxMpMul ?? 1;
+    this.maxHp = Math.round((this.classDef.maxHp + levelBonus * MAX_HP_GROWTH_PER_LEVEL) * maxHpMul) + this.getEquipmentStats().maxHp;
+    this.maxMp = Math.round((this.classDef.maxMp + levelBonus * MAX_MP_GROWTH_PER_LEVEL) * maxMpMul);
     this.maxExp = INITIAL_MAX_EXP + levelBonus * MAX_EXP_GROWTH_PER_LEVEL;
   }
 

@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import {
+  BRANCH_UNLOCK_LEVEL, describeBranchPassives, type BranchId
+} from '../data/branches';
+import {
   ADVANCEMENT_LEVEL, SECOND_SKILL_GOLD_COST, SECOND_SKILL_UNLOCK_LEVEL, getSkill,
   type AdvancedClassId, type SkillSlot
 } from '../data/classes';
@@ -126,6 +129,10 @@ export class UIScene extends Phaser.Scene {
   private clearMenu?: Phaser.GameObjects.Container;
   private advancementMenu?: Phaser.GameObjects.Container;
   private advancementButton?: Phaser.GameObjects.Container;
+  private branchMenu?: Phaser.GameObjects.Container;
+  private branchConfirmMenu?: Phaser.GameObjects.Container;
+  private branchButton?: Phaser.GameObjects.Container;
+  private branchPromptShown = false;
   private isPauseMenuOpen = false;
   private inventorySlots: InventorySlotView[] = [];
   private messageText?: Phaser.GameObjects.Text;
@@ -200,6 +207,10 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu = undefined;
     this.advancementMenu = undefined;
     this.advancementButton = undefined;
+    this.branchMenu = undefined;
+    this.branchConfirmMenu = undefined;
+    this.branchButton = undefined;
+    this.branchPromptShown = false;
     this.inventoryPanel = undefined;
     this.inventoryToggleButton = undefined;
     this.inventoryPanelOpen = false;
@@ -323,6 +334,9 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu?.destroy();
     this.advancementMenu?.destroy();
     this.advancementButton?.destroy();
+    this.branchMenu?.destroy();
+    this.branchConfirmMenu?.destroy();
+    this.branchButton?.destroy();
     this.closeSkillPanel();
     this.hideInventoryPanelImmediately();
     this.closeShopPanel();
@@ -332,6 +346,10 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu = undefined;
     this.advancementMenu = undefined;
     this.advancementButton = undefined;
+    this.branchMenu = undefined;
+    this.branchConfirmMenu = undefined;
+    this.branchButton = undefined;
+    this.branchPromptShown = false;
     this.isPauseMenuOpen = false;
     this.player = player;
     this.gameScene = this.scene.get('GameScene') as GameScene;
@@ -437,7 +455,11 @@ export class UIScene extends Phaser.Scene {
       this.player!.getCharacter().id, this.player!.getCharacter().primaryColor
     );
     this.portraitSlot.container.setScrollFactor(0).setDepth(1000);
-    this.portraitNameText = this.addUiText(CONSTANTS.GAME_WIDTH - 270, 216, this.player!.getCharacter().name, {
+    const initialBranch = this.player!.getBranch();
+    const initialClassName = initialBranch
+      ? `${this.player!.getCharacter().name}・${initialBranch.name}`
+      : this.player!.getCharacter().name;
+    this.portraitNameText = this.addUiText(CONSTANTS.GAME_WIDTH - 270, 216, initialClassName, {
       fontSize: '12px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
     }).setOrigin(0.5).setScrollFactor(0).setDepth(1000);
 
@@ -1876,8 +1898,9 @@ export class UIScene extends Phaser.Scene {
     this.updateInventoryHud();
 
     const character = this.player.getCharacter();
+    const branch = this.player.getBranch();
     this.portraitSlot?.setClass(character.id, character.primaryColor);
-    this.portraitNameText?.setText(character.name);
+    this.portraitNameText?.setText(branch ? `${character.name}・${branch.name}` : character.name);
 
     this.hpText?.setText(`HP: ${this.player.getHp()} / ${this.player.getMaxHp()}`);
     this.mpText?.setText(`MP: ${this.player.getMp()} / ${this.player.getMaxMp()}`);
@@ -1890,6 +1913,7 @@ export class UIScene extends Phaser.Scene {
     this.updateItemTooltip();
     this.refreshInventoryActions();
     this.updateAdvancementPrompt();
+    this.updateBranchPrompt();
   }
 
   private updateVitalBars() {
@@ -1980,6 +2004,91 @@ export class UIScene extends Phaser.Scene {
     this.showMessage(`轉職完成：${this.player?.getClassDefinition().name ?? ''}`);
   }
 
+  private updateBranchPrompt() {
+    if (!this.player) return;
+    const options = this.player.getAvailableBranches();
+    if (options.length === 0) {
+      this.branchButton?.destroy();
+      this.branchButton = undefined;
+      return;
+    }
+    if (!this.branchPromptShown) {
+      this.branchPromptShown = true;
+      this.showMessage(`已達 Lv.${BRANCH_UNLOCK_LEVEL}，可選擇職業分支！`);
+    }
+    if (this.branchButton) return;
+
+    this.branchButton = this.addUiButton(
+      CONSTANTS.GAME_WIDTH - 205,
+      280,
+      `Lv.${BRANCH_UNLOCK_LEVEL} 職業分支解鎖｜選擇發展方向`,
+      () => this.showBranchMenu(),
+      370,
+      { fontSize: '13px', padding: { x: 5, y: 7 } },
+      48
+    ).setScrollFactor(0).setDepth(1500);
+  }
+
+  private showBranchMenu() {
+    if (this.branchMenu || this.branchConfirmMenu || !this.player || this.isPauseMenuOpen || this.gameOverMenu || this.clearMenu) return;
+    this.hideInventoryPanelImmediately();
+    this.closeShopPanel();
+    this.closeArtisanPanel();
+    const options = this.player.getAvailableBranches();
+    if (options.length === 0) return;
+
+    const actions = options.map((option) => {
+      const archetypeLabel = option.archetype === 'burst' ? '爆發' : '控制';
+      const cName = option.skills.skillThree?.name ?? '不變';
+      const rName = option.skills.ultimate?.name ?? '不變';
+      return {
+        label: `${option.name}（${archetypeLabel}）\n${describeBranchPassives(option)}\nC：${cName}｜R：${rName}`,
+        action: () => this.confirmBranch(option.id)
+      };
+    });
+    actions.push({ label: '稍後再決定', action: () => this.closeBranchMenu() });
+    this.gameScene?.pauseGame();
+    this.branchMenu = this.createModal('選擇職業分支', actions, 760, 700, 13);
+  }
+
+  private confirmBranch(branchId: BranchId) {
+    if (!this.player) return;
+    const option = this.player.getAvailableBranches().find((candidate) => candidate.id === branchId);
+    if (!option) return;
+    this.branchMenu?.destroy();
+    this.branchMenu = undefined;
+    this.branchConfirmMenu = this.createModal(`確認職業分支：${option.name}\n選擇後無法更改`, [
+      { label: '確認選擇', action: () => this.selectBranch(branchId) },
+      { label: '返回', action: () => this.closeBranchConfirmMenu() }
+    ]);
+  }
+
+  private closeBranchConfirmMenu() {
+    this.branchConfirmMenu?.destroy();
+    this.branchConfirmMenu = undefined;
+    this.showBranchMenu();
+  }
+
+  private selectBranch(branchId: BranchId) {
+    if (!this.player?.selectBranch(branchId)) return;
+    this.branchConfirmMenu?.destroy();
+    this.branchConfirmMenu = undefined;
+    this.branchMenu?.destroy();
+    this.branchMenu = undefined;
+    this.branchButton?.destroy();
+    this.branchButton = undefined;
+    this.updateHud();
+    this.gameScene?.resumeGame();
+  }
+
+  private closeBranchMenu() {
+    this.branchConfirmMenu?.destroy();
+    this.branchConfirmMenu = undefined;
+    this.branchMenu?.destroy();
+    this.branchMenu = undefined;
+    this.gameScene?.resumeGame();
+  }
+
   private closeAdvancementMenu() {
     this.advancementMenu?.destroy();
     this.advancementMenu = undefined;
@@ -2041,6 +2150,16 @@ export class UIScene extends Phaser.Scene {
       return;
     }
 
+    if (this.branchConfirmMenu) {
+      this.closeBranchConfirmMenu();
+      return;
+    }
+
+    if (this.branchMenu) {
+      this.closeBranchMenu();
+      return;
+    }
+
     if (this.advancementMenu) {
       this.closeAdvancementMenu();
       return;
@@ -2074,6 +2193,9 @@ export class UIScene extends Phaser.Scene {
     this.pauseMenu?.destroy();
     this.advancementMenu?.destroy();
     this.advancementButton?.destroy();
+    this.branchMenu?.destroy();
+    this.branchConfirmMenu?.destroy();
+    this.branchButton?.destroy();
     this.pauseMenu = undefined;
     this.isPauseMenuOpen = false;
     this.gameScene?.resumeGame();
@@ -2124,7 +2246,7 @@ export class UIScene extends Phaser.Scene {
   ): Phaser.GameObjects.Container {
     const centerX = CONSTANTS.GAME_WIDTH / 2;
     const centerY = CONSTANTS.GAME_HEIGHT / 2;
-    const isAdvancementMenu = title === '選擇進階職業';
+    const isAdvancementMenu = title === '選擇進階職業' || title === '選擇職業分支';
     const buttonHeight = 46;
     const buttonSpacing = 58;
     const panelHeight = isAdvancementMenu ? 400 : 150 + actions.length * buttonSpacing;
@@ -2221,6 +2343,10 @@ export class UIScene extends Phaser.Scene {
     this.clearMenu = undefined;
     this.advancementMenu = undefined;
     this.advancementButton = undefined;
+    this.branchMenu = undefined;
+    this.branchConfirmMenu = undefined;
+    this.branchButton = undefined;
+    this.branchPromptShown = false;
     this.autoLockButton = undefined;
     this.isPauseMenuOpen = false;
   }

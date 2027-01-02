@@ -38,6 +38,7 @@ interface GameSceneData {
   equipment?: EquipmentSnapshot;
   gear?: GearState;
   skillThreeUnlocked?: boolean;
+  branchId?: unknown;
 }
 
 interface PortalRuntime {
@@ -71,6 +72,7 @@ export class GameScene extends Phaser.Scene {
   private savedEquipment?: EquipmentSnapshot;
   private savedGear?: GearState;
   private savedSkillThreeUnlocked = false;
+  private savedBranchId?: unknown;
   private loot?: LootSystem;
   private portalKey?: Phaser.Input.Keyboard.Key;
   private portalPrompt?: Phaser.GameObjects.Text;
@@ -102,6 +104,7 @@ export class GameScene extends Phaser.Scene {
     this.savedEquipment = data.equipment && typeof data.equipment === 'object' ? data.equipment : undefined;
     this.savedGear = data.gear && typeof data.gear === 'object' ? data.gear : undefined;
     this.savedSkillThreeUnlocked = data.skillThreeUnlocked === true;
+    this.savedBranchId = data.branchId;
     this.portals = [];
     this.activePortal = undefined;
     this.isChangingMap = false;
@@ -122,6 +125,7 @@ export class GameScene extends Phaser.Scene {
 
     const { x, y } = getSpawnFor(this.currentMap, this.savedSpawnX, this.savedSpawnY);
     this.player = new Player(this, x, y, PLAYABLE_CLASSES[this.currentCharacterId]);
+    this.player.restoreBranch(this.savedBranchId);
     if (this.savedLevel !== undefined && this.savedExp !== undefined) {
       this.player.setProgressionState(this.savedLevel, this.savedExp);
     }
@@ -657,7 +661,8 @@ export class GameScene extends Phaser.Scene {
       inventory: this.player.getInventory().snapshot(),
       equipment: this.player.getEquipment(),
       gear: this.player.getGearState(),
-      skillThreeUnlocked: this.player.getSkillThreeUnlocked()
+      skillThreeUnlocked: this.player.getSkillThreeUnlocked(),
+      branchId: this.player.getBranchId()
     });
   }
 
@@ -668,7 +673,8 @@ export class GameScene extends Phaser.Scene {
           level: this.player.getLevel(), exp: this.player.getExp(),
           inventory: this.player.getInventory().snapshot(), equipment: this.player.getEquipment(),
           gear: this.player.getGearState(),
-          skillThreeUnlocked: this.player.getSkillThreeUnlocked()
+          skillThreeUnlocked: this.player.getSkillThreeUnlocked(),
+          branchId: this.player.getBranchId()
         }
       : {};
     this.scene.restart({ mapId: DEFAULT_MAP_ID, characterId: this.currentCharacterId, ...progression });
