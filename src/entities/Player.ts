@@ -1,14 +1,12 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
 import { CHARACTERS, type CharacterDefinition } from '../data/characters';
+import { INITIAL_INVENTORY, ITEMS, type ItemId } from '../data/items';
+import { Inventory, type InventorySnapshot } from '../systems/Inventory';
 
 const HURT_STUN_DURATION = 250; // 受擊硬直時間 (毫秒)
 const MP_REGEN_AMOUNT = 4;
 const MP_REGEN_INTERVAL = 1000;
-const HEALTH_POTION_AMOUNT = 30;
-const MANA_POTION_AMOUNT = 35;
-const HEALTH_POTION_COOLDOWN = 5000;
-const MANA_POTION_COOLDOWN = 3000;
 const ROLL_SPEED = 520;
 const ROLL_DURATION = 180;
 const ROLL_COOLDOWN = 650;
@@ -88,6 +86,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private levelUpText?: Phaser.GameObjects.Text;
   private stateVersion = 0;
   private readonly character: CharacterDefinition;
+  private readonly inventory = new Inventory(INITIAL_INVENTORY);
 
   constructor(scene: Phaser.Scene, x: number, y: number, character: CharacterDefinition = CHARACTERS['player-one']) {
     const textureKey = `player_tex_${character.id}`;
@@ -199,8 +198,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const healthPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyOne);
     const manaPotionPressed = Phaser.Input.Keyboard.JustDown(this.keyTwo);
 
-    if (healthPotionPressed) this.useHealthPotion();
-    if (manaPotionPressed) this.useManaPotion();
+    if (healthPotionPressed) this.useItem('health-potion');
+    if (manaPotionPressed) this.useItem('mana-potion');
 
     if (rollPressed && !isHurt && this.canStartCombatAction() && !this.rollCooldown) {
       this.performRoll();
@@ -324,16 +323,42 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.manaPotionCooldownRemaining = Math.max(0, this.manaPotionCooldownRemaining - delta);
   }
 
-  private useHealthPotion() {
-    if (this.healthPotionCooldownRemaining > 0 || this.hp >= this.maxHp) return;
-    this.restoreHp(HEALTH_POTION_AMOUNT);
-    this.healthPotionCooldownRemaining = HEALTH_POTION_COOLDOWN;
+  public getInventory(): Inventory {
+    return this.inventory;
   }
 
-  private useManaPotion() {
-    if (this.manaPotionCooldownRemaining > 0 || this.mp >= this.maxMp) return;
-    this.restoreMp(MANA_POTION_AMOUNT);
-    this.manaPotionCooldownRemaining = MANA_POTION_COOLDOWN;
+  public setInventoryState(snapshot: InventorySnapshot) {
+    this.inventory.restore(snapshot);
+  }
+
+  /** 使用消耗品（快捷鍵與道具欄點擊共用）。成功回傳 true；失敗會發出 'item-message' 提示。 */
+  public useItem(itemId: ItemId): boolean {
+    if (this.isDead) return false;
+    const item = ITEMS[itemId];
+    const effect = item.consumable;
+    if (!effect) return false;
+
+    const isHealth = effect.hp !== undefined;
+    const cooldownRemaining = isHealth ? this.healthPotionCooldownRemaining : this.manaPotionCooldownRemaining;
+    if (!this.inventory.has(itemId)) {
+      this.emit('item-message', `沒有${item.name}！`);
+      return false;
+    }
+    if (cooldownRemaining > 0) {
+      this.emit('item-message', `${item.name}冷卻中（${(cooldownRemaining / 1000).toFixed(1)} 秒）`);
+      return false;
+    }
+    if (isHealth ? this.hp >= this.maxHp : this.mp >= this.maxMp) {
+      this.emit('item-message', isHealth ? 'HP 已滿' : 'MP 已滿');
+      return false;
+    }
+
+    this.inventory.remove(itemId);
+    if (effect.hp) this.restoreHp(effect.hp);
+    if (effect.mp) this.restoreMp(effect.mp);
+    if (isHealth) this.healthPotionCooldownRemaining = effect.cooldown;
+    else this.manaPotionCooldownRemaining = effect.cooldown;
+    return true;
   }
 
   private restoreHp(amount: number) {
@@ -788,6 +813,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   public override destroy(fromScene?: boolean) {
     this.invincibilityTimer?.remove(false);
+    this.inventory.removeAllListeners();
     if (this.levelUpText) {
       this.scene.tweens.killTweensOf(this.levelUpText);
       this.levelUpText.destroy();

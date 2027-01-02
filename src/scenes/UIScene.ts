@@ -1,12 +1,25 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
+import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { Player } from '../entities/Player';
 import { createMenuButton } from '../ui/createMenuButton';
+import { drawItemIcon } from '../ui/drawItemIcon';
 import type { GameScene } from './GameScene';
 
 interface UISceneData {
   player: Player;
 }
+
+interface InventorySlotView {
+  itemId: ItemId;
+  container: Phaser.GameObjects.Container;
+  background: Phaser.GameObjects.Rectangle;
+  icon: Phaser.GameObjects.Graphics;
+  countText: Phaser.GameObjects.Text;
+}
+
+const SLOT_SIZE = 56;
+const SLOT_GAP = 8;
 
 export class UIScene extends Phaser.Scene {
   private player?: Player;
@@ -22,6 +35,8 @@ export class UIScene extends Phaser.Scene {
   private gameOverMenu?: Phaser.GameObjects.Container;
   private clearMenu?: Phaser.GameObjects.Container;
   private isPauseMenuOpen = false;
+  private inventorySlots: InventorySlotView[] = [];
+  private messageText?: Phaser.GameObjects.Text;
 
   constructor() {
     super('UIScene');
@@ -68,6 +83,8 @@ export class UIScene extends Phaser.Scene {
     this.player.on('mp-changed', this.updateHud, this);
     this.player.on('exp-changed', this.updateHud, this);
     this.player.on('level-up', this.showLevelUp, this);
+    this.player.on('item-message', this.showMessage, this);
+    this.player.getInventory().on('changed', this.updateInventoryHud, this);
     this.gameScene.events.on('player-died', this.showGameOver, this);
     this.gameScene.events.on('dungeon-cleared', this.showDungeonClear, this);
     this.updateHud();
@@ -82,7 +99,7 @@ export class UIScene extends Phaser.Scene {
       '下跳: 下方向鍵 + 空白鍵 (穿透橘色單向平台)',
       '攻擊: Z 或 Ctrl',
       '翻滾: Shift｜技能一: U｜大招: I',
-      '補給: 1 加血｜2 加藍',
+      '補給: 1 生命藥水｜2 魔力藥水（消耗道具，可點擊道具欄）',
       '傳送門: 站在傳送門前按 E 或上方向鍵',
       '暫停: ESC 或右上角按鈕'
     ], {
@@ -150,10 +167,76 @@ export class UIScene extends Phaser.Scene {
       padding: { x: 8, y: 6 },
       lineSpacing: 3
     }).setOrigin(0, 0).setScrollFactor(0).setDepth(1000);
+
+    this.createInventoryHud();
+  }
+
+  private createInventoryHud() {
+    const baseX = 16;
+    const baseY = CONSTANTS.GAME_HEIGHT - 16 - SLOT_SIZE;
+    this.inventorySlots = ITEM_IDS.map((itemId, index) => {
+      const item = ITEMS[itemId];
+      const x = baseX + index * (SLOT_SIZE + SLOT_GAP);
+      const background = this.add.rectangle(0, 0, SLOT_SIZE, SLOT_SIZE, 0x000000, 0.7).setOrigin(0, 0);
+      background.setStrokeStyle(2, item.color, 0.9);
+      const icon = this.add.graphics();
+      drawItemIcon(icon, itemId, SLOT_SIZE / 2, SLOT_SIZE / 2 - 6, 28);
+      const countText = this.add.text(SLOT_SIZE - 4, SLOT_SIZE - 3, '0', {
+        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
+      }).setOrigin(1, 1);
+      const children: Phaser.GameObjects.GameObject[] = [background, icon, countText];
+      if (item.hotkey) {
+        children.push(this.add.text(4, 2, item.hotkey, {
+          fontSize: '13px', color: '#f1c40f', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
+        }));
+      }
+      const container = this.add.container(x, baseY, children).setScrollFactor(0).setDepth(1000);
+      if (item.consumable) {
+        background.setInteractive({ useHandCursor: true });
+        background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+          if (pointer.button === 0) this.player?.useItem(itemId);
+        });
+      }
+      return { itemId, container, background, icon, countText };
+    });
+
+    this.messageText = this.add.text(baseX, baseY - 8, '', {
+      fontSize: '15px', color: '#ffeaa7', fontStyle: 'bold', backgroundColor: '#000000cc', padding: { x: 8, y: 4 }
+    }).setOrigin(0, 1).setScrollFactor(0).setDepth(1003).setVisible(false);
+  }
+
+  private updateInventoryHud() {
+    const inventory = this.player?.getInventory();
+    if (!inventory) return;
+    this.inventorySlots.forEach((slot) => {
+      const count = inventory.getCount(slot.itemId);
+      slot.countText.setText(String(count));
+      slot.container.setAlpha(count > 0 ? 1 : 0.45);
+    });
+  }
+
+  private showMessage(message: string) {
+    if (!this.messageText) return;
+    this.messageText.setText(message).setVisible(true).setAlpha(1);
+    this.tweens.killTweensOf(this.messageText);
+    this.tweens.add({
+      targets: this.messageText,
+      alpha: 0,
+      delay: 1200,
+      duration: 400,
+      onComplete: () => this.messageText?.setVisible(false)
+    });
+  }
+
+  private clearInventoryHud() {
+    if (this.messageText) this.tweens.killTweensOf(this.messageText);
+    this.inventorySlots = [];
+    this.messageText = undefined;
   }
 
   private updateHud() {
     if (!this.player) return;
+    this.updateInventoryHud();
 
     this.hpText?.setText(`HP: ${this.player.getHp()} / ${this.player.getMaxHp()}`);
     this.mpText?.setText(`MP: ${this.player.getMp()} / ${this.player.getMaxMp()}`);
@@ -329,6 +412,7 @@ export class UIScene extends Phaser.Scene {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
     this.unbindGameEvents();
     this.clearLevelUpFeedback();
+    this.clearInventoryHud();
 
     this.player = undefined;
     this.gameScene = undefined;
@@ -350,6 +434,8 @@ export class UIScene extends Phaser.Scene {
     this.player?.off('mp-changed', this.updateHud, this);
     this.player?.off('exp-changed', this.updateHud, this);
     this.player?.off('level-up', this.showLevelUp, this);
+    this.player?.off('item-message', this.showMessage, this);
+    this.player?.getInventory?.().off('changed', this.updateInventoryHud, this);
     this.gameScene?.events.off('player-died', this.showGameOver, this);
     this.gameScene?.events.off('dungeon-cleared', this.showDungeonClear, this);
   }

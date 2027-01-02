@@ -5,6 +5,8 @@ import { DEFAULT_MAP_ID, isMapId, MAPS, type MapDefinition, type MapId, type Por
 import { Boss } from '../entities/Boss';
 import { Monster } from '../entities/Monster';
 import { Player } from '../entities/Player';
+import type { InventorySnapshot } from '../systems/Inventory';
+import { LootSystem } from '../systems/LootSystem';
 import type { UIScene } from './UIScene';
 
 interface GameSceneData {
@@ -14,6 +16,7 @@ interface GameSceneData {
   mp?: number;
   level?: number;
   exp?: number;
+  inventory?: InventorySnapshot;
 }
 
 interface PortalRuntime {
@@ -36,6 +39,8 @@ export class GameScene extends Phaser.Scene {
   private savedMp?: number;
   private savedLevel?: number;
   private savedExp?: number;
+  private savedInventory?: InventorySnapshot;
+  private loot?: LootSystem;
   private portalKey?: Phaser.Input.Keyboard.Key;
   private upKey?: Phaser.Input.Keyboard.Key;
   private portalPrompt?: Phaser.GameObjects.Text;
@@ -55,6 +60,7 @@ export class GameScene extends Phaser.Scene {
     this.savedMp = Number.isFinite(data.mp) ? data.mp : undefined;
     this.savedLevel = Number.isFinite(data.level) ? data.level : undefined;
     this.savedExp = Number.isFinite(data.exp) ? data.exp : undefined;
+    this.savedInventory = data.inventory && typeof data.inventory === 'object' ? data.inventory : undefined;
     this.portals = [];
     this.activePortal = undefined;
     this.isChangingMap = false;
@@ -77,6 +83,10 @@ export class GameScene extends Phaser.Scene {
     if (this.savedHp !== undefined && this.savedMp !== undefined) {
       this.player.setVitalState(this.savedHp, this.savedMp);
     }
+    if (this.savedInventory) {
+      this.player.setInventoryState(this.savedInventory);
+    }
+    this.loot = new LootSystem(this, this.player, this.solidPlatforms, this.oneWayPlatforms);
 
     this.monsters = this.physics.add.group({ runChildUpdate: true });
     this.bosses = this.physics.add.group({ runChildUpdate: false });
@@ -135,6 +145,7 @@ export class GameScene extends Phaser.Scene {
   public update(time: number, delta: number) {
     if (this.updatePortalInteraction()) return;
     this.player.update(time, delta);
+    this.loot?.update();
     this.boss?.update(time, delta, this.player);
   }
 
@@ -319,13 +330,14 @@ export class GameScene extends Phaser.Scene {
       hp: this.player.getHp(),
       mp: this.player.getMp(),
       level: this.player.getLevel(),
-      exp: this.player.getExp()
+      exp: this.player.getExp(),
+      inventory: this.player.getInventory().snapshot()
     });
   }
 
   private restartAtSafeZone(preserveProgression = false) {
     const progression = preserveProgression
-      ? { level: this.player.getLevel(), exp: this.player.getExp() }
+      ? { level: this.player.getLevel(), exp: this.player.getExp(), inventory: this.player.getInventory().snapshot() }
       : {};
     this.scene.restart({ mapId: DEFAULT_MAP_ID, characterId: this.currentCharacterId, ...progression });
   }
@@ -353,6 +365,7 @@ export class GameScene extends Phaser.Scene {
   private handleMonsterDefeated(expReward: number, x: number, y: number) {
     this.player.gainExp(expReward);
     this.showExpGain(x, y, expReward);
+    this.loot?.spawnFromTable('monster', x, y);
   }
 
   private handleBossDefeated(expReward: number, x: number, y: number) {
@@ -360,6 +373,7 @@ export class GameScene extends Phaser.Scene {
     this.dungeonCleared = true;
     this.player.gainExp(expReward);
     this.showExpGain(x, y, expReward);
+    this.loot?.spawnFromTable('boss', x, y);
     this.events.emit('dungeon-cleared');
   }
 
@@ -401,6 +415,9 @@ export class GameScene extends Phaser.Scene {
     }
     this.boss = undefined;
     this.bosses = undefined;
+
+    this.loot?.destroy();
+    this.loot = undefined;
 
     this.input.keyboard?.off('keydown-R', this.handleRestartKey, this);
     this.input.off('pointerdown', this.handlePointerDown, this);
