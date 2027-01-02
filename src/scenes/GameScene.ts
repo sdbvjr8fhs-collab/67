@@ -92,7 +92,7 @@ export class GameScene extends Phaser.Scene {
     this.createMapHud();
     this.portalKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.upKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.UP);
-    this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.R).on('down', this.handleRestartKey, this);
+    this.input.keyboard?.on('keydown-R', this.handleRestartKey, this);
 
     const uiScene = this.scene.get('UIScene');
     if (uiScene.scene.isActive()) {
@@ -367,8 +367,9 @@ export class GameScene extends Phaser.Scene {
       (monster as Monster).off('defeated', this.handleMonsterDefeated, this);
     });
     this.boss?.off('defeated', this.handleBossDefeated, this);
-    this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.E);
-    this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.UP);
     this.input.keyboard?.off('keydown-R', this.handleRestartKey, this);
+    this.portalKey = undefined;
+    this.upKey = undefined;
+    this.portalPrompt = undefined;
   }
 }
