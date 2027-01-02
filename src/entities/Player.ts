@@ -444,12 +444,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       return false;
     }
     const autoLockEnabled = this.isAutoLockEnabled();
-    const target = autoLockEnabled ? this.findAutoLockTarget(slot) : undefined;
-    this.aimOverride = target
-      ? { x: target.x, y: target.y }
-      : autoLockEnabled
-        ? { x: this.x + (this.facingRight ? 200 : -200), y: this.y }
-        : undefined;
+    const target = autoLockEnabled ? this.findAutoLockTarget() : undefined;
+    this.aimOverride = target ? { x: target.x, y: target.y } : undefined;
     try {
       const aim = this.getAim();
       this.faceAim();
@@ -460,25 +456,37 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     }
   }
 
-  /** Choose the nearest living, visible target reachable by this manually triggered action. */
-  private findAutoLockTarget(slot: SkillSlot): CombatTarget | undefined {
-    const skill = getSkill(this.classDef, slot);
-    const maxRange = skill.actions.reduce((range, action) => {
-      if (action.kind === 'arc' || action.kind === 'projectile') return Math.max(range, action.range);
-      if (action.maxDistance > 0) return Math.max(range, action.maxDistance + action.radius);
-      return range;
-    }, 0);
-    if (maxRange <= 0) return undefined;
+  /** Choose the nearest valid target inside half of the current camera view. */
+  private findAutoLockTarget(): CombatTarget | undefined {
+    const camera = this.scene?.cameras?.main;
+    if (!camera || !Number.isFinite(this.x) || !Number.isFinite(this.y)) return undefined;
+
+    const zoom = camera.zoom;
+    if (!Number.isFinite(zoom) || zoom <= 0) return undefined;
+    const halfViewWidth = camera.width / zoom / 2;
+    const halfViewHeight = camera.height / zoom / 2;
+    if (
+      !Number.isFinite(halfViewWidth) || halfViewWidth <= 0 ||
+      !Number.isFinite(halfViewHeight) || halfViewHeight <= 0
+    ) return undefined;
 
     let nearest: CombatTarget | undefined;
-    let nearestDistance = maxRange;
+    let nearestDistanceSquared = Infinity;
     this.getCombatTargets().forEach((target) => {
       const body = target.body as Phaser.Physics.Arcade.Body | null;
-      if (!target.active || !target.visible || !target.getIsAlive() || !body?.enable) return;
-      const distance = Phaser.Math.Distance.Between(this.x, this.y, target.x, target.y);
-      if (distance <= nearestDistance) {
+      if (
+        !target.active || !target.visible || !target.getIsAlive() || !body?.enable ||
+        !Number.isFinite(target.x) || !Number.isFinite(target.y)
+      ) return;
+
+      const dx = target.x - this.x;
+      const dy = target.y - this.y;
+      if (Math.abs(dx) > halfViewWidth || Math.abs(dy) > halfViewHeight) return;
+
+      const distanceSquared = dx * dx + dy * dy;
+      if (distanceSquared < nearestDistanceSquared) {
         nearest = target;
-        nearestDistance = distance;
+        nearestDistanceSquared = distanceSquared;
       }
     });
     return nearest;
