@@ -9,6 +9,7 @@ import { Player } from '../entities/Player';
 import type { InventorySnapshot } from '../systems/Inventory';
 import type { CombatTarget } from '../systems/combat/types';
 import { LootSystem } from '../systems/LootSystem';
+import { createGameText } from '../ui/createGameText';
 import type { UIScene } from './UIScene';
 
 interface GameSceneData {
@@ -272,11 +273,13 @@ export class GameScene extends Phaser.Scene {
       const ring = this.add.circle(definition.x, definition.y - 35, 35, 0xa29bfe, 0.7);
       ring.setStrokeStyle(4, 0xffffff, 0.9);
       const core = this.add.circle(definition.x, definition.y - 35, 18, 0x74b9ff, 0.8);
-      const title = this.add.text(definition.x, definition.y - 105, '傳送門', {
-        fontSize: '18px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4
+      const title = createGameText(this, definition.x, definition.y - 105, '傳送門', {
+        fontSize: '18px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
+        padding: { x: 5, y: 7 }
       }).setOrigin(0.5);
-      const label = this.add.text(definition.x, definition.y - 80, `${definition.label}\n按 E 或 ↑`, {
-        fontSize: '13px', color: '#e8daef', backgroundColor: '#000000aa', align: 'center', padding: { x: 7, y: 4 }
+      const label = createGameText(this, definition.x, definition.y - 80, `${definition.label}\n按 E 或 ↑`, {
+        fontSize: '13px', color: '#e8daef', backgroundColor: '#000000aa', align: 'center',
+        padding: { x: 7, y: 6 }, lineSpacing: 3
       }).setOrigin(0.5);
       const visual = this.add.container(0, 0, [aura, ring, core, title, label]).setDepth(80);
       this.tweens.add({ targets: [aura, core], alpha: { from: 0.22, to: 0.8 }, scale: { from: 0.88, to: 1.12 }, duration: 720, yoyo: true, repeat: -1 });
@@ -285,11 +288,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createMapHud() {
-    const mapName = this.add.text(16, 224, `地圖：${this.currentMap.name}｜${this.player.getCharacter().name}`, {
+    const mapName = createGameText(this, 16, 224, `地圖：${this.currentMap.name}｜${this.player.getCharacter().name}`, {
       fontSize: '16px', color: '#f1c40f', backgroundColor: '#000000aa', padding: { x: 8, y: 5 }
     }).setScrollFactor(0).setDepth(1000);
     mapName.setDepth(1000);
-    this.portalPrompt = this.add.text(CONSTANTS.GAME_WIDTH / 2, CONSTANTS.GAME_HEIGHT - 42, '', {
+    this.portalPrompt = createGameText(this, CONSTANTS.GAME_WIDTH / 2, CONSTANTS.GAME_HEIGHT - 42, '', {
       fontSize: '18px', color: '#ffffff', backgroundColor: '#000000cc', padding: { x: 12, y: 8 }
     }).setOrigin(0.5).setScrollFactor(0).setDepth(1000).setVisible(false);
   }
@@ -377,12 +380,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showExpGain(x: number, y: number, amount: number) {
-    const expText = this.add.text(x, y - 52, `+${amount} EXP`, {
+    const expText = createGameText(this, x, y - 52, `+${amount} EXP`, {
       fontSize: '18px',
       color: '#f1c40f',
       fontStyle: 'bold',
       stroke: '#000000',
-      strokeThickness: 4
+      strokeThickness: 4,
+      padding: { x: 5, y: 8 }
     }).setOrigin(0.5).setDepth(140);
     this.tweens.add({
       targets: expText,

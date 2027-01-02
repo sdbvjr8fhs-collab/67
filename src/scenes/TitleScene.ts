@@ -3,6 +3,7 @@ import { CONSTANTS } from '../constants';
 import { CLASSES, CLASS_IDS, DEFAULT_CLASS_ID, type ClassId } from '../data/classes';
 import { DEFAULT_MAP_ID } from '../data/maps';
 import { createMenuButton } from '../ui/createMenuButton';
+import { createGameText } from '../ui/createGameText';
 
 const SELECT_KEY_NAMES = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX'] as const;
 
@@ -34,11 +35,11 @@ export class TitleScene extends Phaser.Scene {
       background.fillTriangle(x, CONSTANTS.GAME_HEIGHT, x + 90, 300, x + 180, CONSTANTS.GAME_HEIGHT);
     }
 
-    this.add.text(CONSTANTS.GAME_WIDTH / 2, 70, '楓之谷風格 2D 橫向捲軸 MVP', {
+    createGameText(this, CONSTANTS.GAME_WIDTH / 2, 70, '楓之谷風格 2D 橫向捲軸 MVP', {
       fontSize: '34px', color: '#f1c40f', fontStyle: 'bold', stroke: '#000000', strokeThickness: 6
     }).setOrigin(0.5);
 
-    this.add.text(CONSTANTS.GAME_WIDTH / 2, 130, '選擇前期職業（可按鍵盤 1～6）', {
+    createGameText(this, CONSTANTS.GAME_WIDTH / 2, 130, '選擇前期職業（可按鍵盤 1～6）', {
       fontSize: '20px', color: '#ffffff', fontStyle: 'bold'
     }).setOrigin(0.5);
 
@@ -53,20 +54,20 @@ export class TitleScene extends Phaser.Scene {
       this.buttonCenters.set(classId, { x, y });
     });
 
-    this.selectionText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 352, '', {
+    this.selectionText = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 352, '', {
       fontSize: '20px', color: '#f1c40f', fontStyle: 'bold'
     }).setOrigin(0.5);
-    this.taglineText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 388, '', {
+    this.taglineText = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 388, '', {
       fontSize: '17px', color: '#ffffff', align: 'center', wordWrap: { width: 720 }
     }).setOrigin(0.5);
-    this.skillText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 428, '', {
+    this.skillText = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 428, '', {
       fontSize: '14px', color: '#aed6f1', align: 'center', wordWrap: { width: 740 }
     }).setOrigin(0.5);
     this.updateSelection();
 
     createMenuButton(this, CONSTANTS.GAME_WIDTH / 2, 492, '開始遊戲', this.startGame.bind(this));
 
-    this.add.text(CONSTANTS.GAME_WIDTH / 2, 548, '選擇職業後，點擊開始遊戲或按 Enter', {
+    createGameText(this, CONSTANTS.GAME_WIDTH / 2, 548, '選擇職業後，點擊開始遊戲或按 Enter', {
       fontSize: '18px', color: '#dfe6e9'
     }).setOrigin(0.5);
 

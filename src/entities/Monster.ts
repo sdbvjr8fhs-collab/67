@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../constants';
+import { createGameText } from '../ui/createGameText';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import type { DamageOptions } from '../systems/combat/types';
 
@@ -126,12 +127,13 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     }
 
     // 傷害跳字 (Floating text)
-    const floatText = this.scene.add.text(this.x, this.y - 20, `-${amount}`, {
+    const floatText = createGameText(this.scene, this.x, this.y - 20, `-${amount}`, {
       fontSize: '16px',
       color: options.color ?? '#ff3333',
       fontStyle: 'bold',
       stroke: '#000000',
-      strokeThickness: 3
+      strokeThickness: 3,
+      padding: { x: 4, y: 7 }
     }).setOrigin(0.5);
 
     this.scene.tweens.add({

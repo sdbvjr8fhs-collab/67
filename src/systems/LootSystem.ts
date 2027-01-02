@@ -3,6 +3,7 @@ import { DROP_TABLES, type DropTableId } from '../data/drops';
 import { ITEMS, type ItemId } from '../data/items';
 import type { Player } from '../entities/Player';
 import { drawItemIcon } from '../ui/drawItemIcon';
+import { createGameText } from '../ui/createGameText';
 
 const ICON_SIZE = 24;
 const PICKUP_DELAY = 450; // 掉落後多久才可拾取 (毫秒)，讓彈出動畫先播完
@@ -106,12 +107,13 @@ export class LootSystem {
   }
 
   private showPickupText(x: number, y: number, message: string, color: number) {
-    const text = this.scene.add.text(x, y - 24, message, {
+    const text = createGameText(this.scene, x, y - 24, message, {
       fontSize: '15px',
       color: `#${color.toString(16).padStart(6, '0')}`,
       fontStyle: 'bold',
       stroke: '#000000',
-      strokeThickness: 4
+      strokeThickness: 4,
+      padding: { x: 5, y: 7 }
     }).setOrigin(0.5).setDepth(140);
     this.scene.tweens.add({
       targets: text,

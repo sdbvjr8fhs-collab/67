@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { createGameText } from '../../ui/createGameText';
 
 /**
  * 短效視覺特效圖層（刀光、衝擊波、跳字）。
@@ -40,8 +41,9 @@ export class EffectLayer {
 
   public floatText(x: number, y: number, text: string, color = '#ffffff', fontSize = 16) {
     if (!this.canDraw()) return;
-    const label = this.scene.add.text(x, y, text, {
-      fontSize: `${fontSize}px`, color, fontStyle: 'bold', stroke: '#000000', strokeThickness: 4
+    const label = createGameText(this.scene, x, y, text, {
+      fontSize: `${fontSize}px`, color, fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
+      padding: { x: 5, y: Math.max(7, Math.ceil(fontSize * 0.4)) }
     }).setOrigin(0.5).setDepth(160);
     this.fadeOut(label, { y: y - 34 }, 750);
   }

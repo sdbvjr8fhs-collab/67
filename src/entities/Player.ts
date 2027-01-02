@@ -9,6 +9,7 @@ import { Inventory, type InventorySnapshot } from '../systems/Inventory';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import { ClassCombat, type CombatOwner } from '../systems/combat/ClassCombat';
 import type { AimInfo, CombatTarget } from '../systems/combat/types';
+import { createGameText } from '../ui/createGameText';
 
 const HURT_STUN_DURATION = 250; // 受擊硬直時間 (毫秒)
 const MP_REGEN_AMOUNT = 4;
@@ -757,12 +758,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
       this.levelUpText.destroy();
     }
 
-    this.levelUpText = this.scene.add.text(this.x, this.y - CONSTANTS.PLAYER_HEIGHT / 2 - 38, 'LEVEL UP!', {
+    this.levelUpText = createGameText(this.scene, this.x, this.y - CONSTANTS.PLAYER_HEIGHT / 2 - 38, 'LEVEL UP!', {
       fontSize: '24px',
       color: '#f1c40f',
       fontStyle: 'bold',
       stroke: '#ffffff',
-      strokeThickness: 3
+      strokeThickness: 3,
+      padding: { x: 5, y: 8 }
     }).setOrigin(0.5).setDepth(150);
 
     this.scene.tweens.add({

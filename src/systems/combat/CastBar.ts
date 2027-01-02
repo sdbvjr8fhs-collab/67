@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONSTANTS } from '../../constants';
+import { createGameText } from '../../ui/createGameText';
 import type { EffectLayer } from './SlashEffect';
 
 /**
@@ -32,8 +33,9 @@ export class CastBar {
     this.duration = Math.max(1, duration);
     this.onComplete = onComplete;
     this.graphics = this.scene.add.graphics().setDepth(120);
-    this.label = this.scene.add.text(this.owner.x, this.owner.y, skillName, {
-      fontSize: '12px', color: '#d6eaf8', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
+    this.label = createGameText(this.scene, this.owner.x, this.owner.y, skillName, {
+      fontSize: '12px', color: '#d6eaf8', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+      padding: { x: 4, y: 6 }
     }).setOrigin(0.5, 1).setDepth(121);
     this.draw();
   }

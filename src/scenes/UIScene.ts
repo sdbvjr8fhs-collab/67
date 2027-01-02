@@ -4,6 +4,7 @@ import { ADVANCEMENT_LEVEL, type AdvancedClassId } from '../data/classes';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { Player, SKILL_KEYS, type CooldownAction } from '../entities/Player';
 import { createMenuButton } from '../ui/createMenuButton';
+import { createGameText } from '../ui/createGameText';
 import { drawItemIcon } from '../ui/drawItemIcon';
 import type { GameScene } from './GameScene';
 
@@ -101,7 +102,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private createHud() {
-    const instructionText = this.add.text(16, 16, [
+    const instructionText = createGameText(this, 16, 16, [
       '【 楓之谷風格 2D 橫向捲軸 MVP 原型 】',
       '移動: A / D 或 左右方向鍵',
       '跳躍: W / 空白鍵 / 上方向鍵 (可二段跳)',
@@ -116,7 +117,8 @@ export class UIScene extends Phaser.Scene {
       color: '#ffffff',
       backgroundColor: '#000000aa',
       padding: { x: 10, y: 8 },
-      lineSpacing: 4
+      lineSpacing: 4,
+      wordWrap: { width: 490 }
     });
     instructionText.setScrollFactor(0);
     instructionText.setDepth(1000);
@@ -132,7 +134,7 @@ export class UIScene extends Phaser.Scene {
     pauseButton.setScrollFactor(0);
     pauseButton.setDepth(1001);
 
-    this.hpText = this.add.text(CONSTANTS.GAME_WIDTH - 16, 68, '', {
+    this.hpText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 68, '', {
       fontSize: '18px',
       color: '#2ecc71',
       fontStyle: 'bold',
@@ -143,7 +145,7 @@ export class UIScene extends Phaser.Scene {
     this.hpText.setScrollFactor(0);
     this.hpText.setDepth(1000);
 
-    this.mpText = this.add.text(CONSTANTS.GAME_WIDTH - 16, 108, '', {
+    this.mpText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 108, '', {
       fontSize: '18px',
       color: '#3498db',
       fontStyle: 'bold',
@@ -154,7 +156,7 @@ export class UIScene extends Phaser.Scene {
     this.mpText.setScrollFactor(0);
     this.mpText.setDepth(1000);
 
-    this.levelText = this.add.text(CONSTANTS.GAME_WIDTH - 16, 148, '', {
+    this.levelText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 148, '', {
       fontSize: '20px',
       color: '#f1c40f',
       fontStyle: 'bold',
@@ -162,14 +164,14 @@ export class UIScene extends Phaser.Scene {
       padding: { x: 10, y: 6 }
     }).setOrigin(1, 0).setScrollFactor(0).setDepth(1000);
 
-    this.expText = this.add.text(CONSTANTS.GAME_WIDTH - 16, 187, '', {
+    this.expText = createGameText(this, CONSTANTS.GAME_WIDTH - 16, 187, '', {
       fontSize: '14px',
       color: '#ffffff',
       fontStyle: 'bold'
     }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(1002);
     this.expBar = this.add.graphics().setScrollFactor(0).setDepth(1001);
 
-    this.cooldownText = this.add.text(16, 256, '', {
+    this.cooldownText = createGameText(this, 16, 256, '', {
       fontSize: '13px',
       color: '#ffffff',
       backgroundColor: '#000000aa',
@@ -190,13 +192,15 @@ export class UIScene extends Phaser.Scene {
       background.setStrokeStyle(2, item.color, 0.9);
       const icon = this.add.graphics();
       drawItemIcon(icon, itemId, SLOT_SIZE / 2, SLOT_SIZE / 2 - 6, 28);
-      const countText = this.add.text(SLOT_SIZE - 4, SLOT_SIZE - 3, '0', {
-        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
+      const countText = createGameText(this, SLOT_SIZE - 4, SLOT_SIZE - 3, '0', {
+        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+        padding: { x: 2, y: 3 }
       }).setOrigin(1, 1);
       const children: Phaser.GameObjects.GameObject[] = [background, icon, countText];
       if (item.hotkey) {
-        children.push(this.add.text(4, 2, item.hotkey, {
-          fontSize: '13px', color: '#f1c40f', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3
+        children.push(createGameText(this, 4, 2, item.hotkey, {
+          fontSize: '13px', color: '#f1c40f', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+          padding: { x: 2, y: 3 }
         }));
       }
       const container = this.add.container(x, baseY, children).setScrollFactor(0).setDepth(1000);
@@ -209,7 +213,7 @@ export class UIScene extends Phaser.Scene {
       return { itemId, container, background, icon, countText };
     });
 
-    this.messageText = this.add.text(baseX, baseY - 8, '', {
+    this.messageText = createGameText(this, baseX, baseY - 8, '', {
       fontSize: '15px', color: '#ffeaa7', fontStyle: 'bold', backgroundColor: '#000000cc', padding: { x: 8, y: 4 }
     }).setOrigin(0, 1).setScrollFactor(0).setDepth(1003).setVisible(false);
   }
@@ -268,11 +272,13 @@ export class UIScene extends Phaser.Scene {
 
     this.advancementButton = createMenuButton(
       this,
-      CONSTANTS.GAME_WIDTH / 2,
-      250,
+      CONSTANTS.GAME_WIDTH - 205,
+      226,
       `Lv.${ADVANCEMENT_LEVEL} 轉職解鎖｜選擇進階職業`,
       () => this.showAdvancementMenu(),
-      410
+      370,
+      { fontSize: '13px', padding: { x: 5, y: 7 } },
+      48
     ).setScrollFactor(0).setDepth(1500);
   }
 
@@ -281,13 +287,13 @@ export class UIScene extends Phaser.Scene {
     const options = this.player.getAvailableAdvancements();
     if (options.length === 0) return;
 
-    this.gameScene?.pauseGame();
     const actions = options.map((option) => ({
-      label: `${option.name}｜${option.tagline}\n加成：${this.formatAdvancementBonuses(option)}`,
+      label: `${option.name}\n${option.tagline}\n加成：${this.formatAdvancementBonuses(option)}`,
       action: () => this.selectAdvancement(option.id as AdvancedClassId)
     }));
     actions.push({ label: '稍後再決定', action: () => this.closeAdvancementMenu() });
-    this.advancementMenu = this.createModal('選擇進階職業', actions, 760, 700, 14);
+    this.gameScene?.pauseGame();
+    this.advancementMenu = this.createModal('選擇進階職業', actions, 760, 700, 13);
   }
 
   private formatAdvancementBonuses(option: NonNullable<ReturnType<Player['getAvailableAdvancements']>[number]>) {
@@ -360,12 +366,13 @@ export class UIScene extends Phaser.Scene {
   private showLevelUp(level: number) {
     this.clearLevelUpFeedback();
 
-    this.levelUpText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 86, `LEVEL UP!  LV.${level}`, {
+    this.levelUpText = createGameText(this, CONSTANTS.GAME_WIDTH / 2, 86, `LEVEL UP!  LV.${level}`, {
       fontSize: '32px',
       color: '#f1c40f',
       fontStyle: 'bold',
       stroke: '#ffffff',
-      strokeThickness: 4
+      strokeThickness: 4,
+      padding: { x: 8, y: 12 }
     }).setOrigin(0.5).setScrollFactor(0).setDepth(2100).setScale(0.65);
     this.tweens.add({
       targets: this.levelUpText,
@@ -458,7 +465,10 @@ export class UIScene extends Phaser.Scene {
   ): Phaser.GameObjects.Container {
     const centerX = CONSTANTS.GAME_WIDTH / 2;
     const centerY = CONSTANTS.GAME_HEIGHT / 2;
-    const panelHeight = 150 + actions.length * 60;
+    const isAdvancementMenu = title === '選擇進階職業';
+    const buttonHeight = 46;
+    const buttonSpacing = 58;
+    const panelHeight = isAdvancementMenu ? 400 : 150 + actions.length * buttonSpacing;
     const overlay = this.add.rectangle(
       centerX,
       centerY,
@@ -472,25 +482,43 @@ export class UIScene extends Phaser.Scene {
     const panel = this.add.rectangle(centerX, centerY, panelWidth, panelHeight, 0x17202a, 0.96);
     panel.setStrokeStyle(3, 0xf1c40f, 1);
 
-    const titleText = this.add.text(centerX, centerY - panelHeight / 2 + 52, title, {
+    const titleText = createGameText(this, centerX, centerY - panelHeight / 2 + 52, title, {
       fontSize: '30px',
       color: '#f1c40f',
       fontStyle: 'bold',
       align: 'center',
-      lineSpacing: 8
+      lineSpacing: 8,
+      padding: { x: 8, y: 10 }
     });
     titleText.setOrigin(0.5);
 
     const buttons = actions.map((item, index) => {
+      const isDeferButton = isAdvancementMenu && index === actions.length - 1;
+      const x = isAdvancementMenu && !isDeferButton
+        ? centerX + (index % 2 === 0 ? -178 : 178)
+        : centerX;
+      const y = isAdvancementMenu && !isDeferButton
+        ? centerY - 76 + Math.floor(index / 2) * 98
+        : isAdvancementMenu
+          ? centerY + 148
+          : centerY - panelHeight / 2 + 118 + index * buttonSpacing;
+      const width = isDeferButton ? 220 : isAdvancementMenu ? 350 : buttonWidth;
+      const height = isAdvancementMenu && !isDeferButton ? 84 : buttonHeight;
       const button = createMenuButton(
         this,
-        centerX,
-        centerY - panelHeight / 2 + 118 + index * 58,
+        x,
+        y,
         item.label,
         item.action,
-        buttonWidth
+        width,
+        isAdvancementMenu
+          ? { fontSize: isDeferButton ? '16px' : `${buttonFontSize}px`, lineSpacing: 2, align: 'center', padding: { x: 6, y: 7 } }
+          : {},
+        height
       );
-      (button.list[1] as Phaser.GameObjects.Text).setFontSize(buttonFontSize).setWordWrapWidth(buttonWidth - 16);
+      const label = button.list[1] as Phaser.GameObjects.Text;
+      label.setWordWrapWidth(width - 24);
+      label.setText(item.label);
       return button;
     });
 

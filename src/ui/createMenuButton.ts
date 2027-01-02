@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { createGameText } from './createGameText';
 
 export function createMenuButton(
   scene: Phaser.Scene,
@@ -6,18 +7,21 @@ export function createMenuButton(
   y: number,
   label: string,
   onClick: () => void,
-  width = 220
+  width = 220,
+  textStyle: Phaser.Types.GameObjects.Text.TextStyle = {},
+  height = 46
 ): Phaser.GameObjects.Container {
-  const height = 46;
   const background = scene.add.rectangle(0, 0, width, height, 0x2c3e50, 1);
   background.setStrokeStyle(2, 0x95a5a6, 1);
 
-  const text = scene.add.text(0, 0, label, {
+  const text = createGameText(scene, 0, 0, label, {
     fontSize: '20px',
     color: '#ffffff',
-    fontStyle: 'bold'
+    fontStyle: 'bold',
+    ...textStyle
   });
   text.setOrigin(0.5);
+  text.setWordWrapWidth(width - 16);
 
   const button = scene.add.container(x, y, [background, text]);
   button.setSize(width, height);

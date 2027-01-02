@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import type { DamageOptions } from '../systems/combat/types';
+import { createGameText } from '../ui/createGameText';
 
 const BOSS_WIDTH = 104;
 const BOSS_HEIGHT = 96;
@@ -107,12 +108,13 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
       });
     }
 
-    const floatText = this.scene.add.text(this.x, this.y - 70, `-${amount}`, {
+    const floatText = createGameText(this.scene, this.x, this.y - 70, `-${amount}`, {
       fontSize: '22px',
       color: options.color ?? '#ff7675',
       fontStyle: 'bold',
       stroke: '#000000',
-      strokeThickness: 4
+      strokeThickness: 4,
+      padding: { x: 5, y: 8 }
     }).setOrigin(0.5).setDepth(120);
     this.scene.tweens.add({
       targets: floatText,
