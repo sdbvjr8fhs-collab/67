@@ -7,6 +7,7 @@ const CONTACT_DAMAGE = 18;
 const CHARGE_DAMAGE = 32;
 const SLAM_DAMAGE = 38;
 const PROJECTILE_DAMAGE = 24;
+const BOSS_EXP_REWARD = 300;
 
 export class Boss extends Phaser.Physics.Arcade.Sprite {
   private hp = BOSS_MAX_HP;
@@ -240,7 +241,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     this.attackHitbox.setActive(false).setVisible(false);
     this.projectiles.clear(true, true);
     this.hpBar.clear();
-    this.emit('defeated');
+    this.emit('defeated', BOSS_EXP_REWARD, this.x, this.y);
   }
 
   private updateHpBar() {

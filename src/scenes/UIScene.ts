@@ -13,6 +13,10 @@ export class UIScene extends Phaser.Scene {
   private gameScene?: GameScene;
   private hpText?: Phaser.GameObjects.Text;
   private mpText?: Phaser.GameObjects.Text;
+  private levelText?: Phaser.GameObjects.Text;
+  private expText?: Phaser.GameObjects.Text;
+  private expBar?: Phaser.GameObjects.Graphics;
+  private levelUpText?: Phaser.GameObjects.Text;
   private pauseMenu?: Phaser.GameObjects.Container;
   private gameOverMenu?: Phaser.GameObjects.Container;
   private clearMenu?: Phaser.GameObjects.Container;
@@ -45,6 +49,7 @@ export class UIScene extends Phaser.Scene {
 
   public setPlayer(player: Player) {
     this.unbindGameEvents();
+    this.clearLevelUpFeedback();
     this.pauseMenu?.destroy();
     this.gameOverMenu?.destroy();
     this.clearMenu?.destroy();
@@ -56,6 +61,8 @@ export class UIScene extends Phaser.Scene {
     this.gameScene = this.scene.get('GameScene') as GameScene;
     this.player.on('hp-changed', this.updateHud, this);
     this.player.on('mp-changed', this.updateHud, this);
+    this.player.on('exp-changed', this.updateHud, this);
+    this.player.on('level-up', this.showLevelUp, this);
     this.gameScene.events.on('player-died', this.showGameOver, this);
     this.gameScene.events.on('dungeon-cleared', this.showDungeonClear, this);
     this.updateHud();
@@ -115,6 +122,21 @@ export class UIScene extends Phaser.Scene {
     this.mpText.setOrigin(1, 0);
     this.mpText.setScrollFactor(0);
     this.mpText.setDepth(1000);
+
+    this.levelText = this.add.text(CONSTANTS.GAME_WIDTH - 16, 148, '', {
+      fontSize: '20px',
+      color: '#f1c40f',
+      fontStyle: 'bold',
+      backgroundColor: '#000000aa',
+      padding: { x: 10, y: 6 }
+    }).setOrigin(1, 0).setScrollFactor(0).setDepth(1000);
+
+    this.expText = this.add.text(CONSTANTS.GAME_WIDTH - 16, 187, '', {
+      fontSize: '14px',
+      color: '#ffffff',
+      fontStyle: 'bold'
+    }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(1002);
+    this.expBar = this.add.graphics().setScrollFactor(0).setDepth(1001);
   }
 
   private updateHud() {
@@ -122,6 +144,52 @@ export class UIScene extends Phaser.Scene {
 
     this.hpText?.setText(`HP: ${this.player.getHp()} / ${this.player.getMaxHp()}`);
     this.mpText?.setText(`MP: ${this.player.getMp()} / ${this.player.getMaxMp()}`);
+    this.levelText?.setText(`LV.${this.player.getLevel()}`);
+    this.expText?.setText(`EXP: ${this.player.getExp()} / ${this.player.getMaxExp()}`);
+    this.updateExpBar();
+  }
+
+  private updateExpBar() {
+    if (!this.player || !this.expBar) return;
+
+    const width = 224;
+    const height = 18;
+    const x = CONSTANTS.GAME_WIDTH - 16 - width;
+    const y = 178;
+    const progress = this.player.getExp() / this.player.getMaxExp();
+    this.expBar.clear();
+    this.expBar.fillStyle(0x000000, 0.78);
+    this.expBar.fillRect(x, y, width, height);
+    this.expBar.fillStyle(0xf1c40f, 1);
+    this.expBar.fillRect(x + 2, y + 2, (width - 4) * progress, height - 4);
+    this.expBar.lineStyle(1, 0xffffff, 0.8);
+    this.expBar.strokeRect(x, y, width, height);
+  }
+
+  private showLevelUp(level: number) {
+    this.clearLevelUpFeedback();
+
+    this.levelUpText = this.add.text(CONSTANTS.GAME_WIDTH / 2, 86, `LEVEL UP!  LV.${level}`, {
+      fontSize: '32px',
+      color: '#f1c40f',
+      fontStyle: 'bold',
+      stroke: '#ffffff',
+      strokeThickness: 4
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(2100).setScale(0.65);
+    this.tweens.add({
+      targets: this.levelUpText,
+      scaleX: 1.16,
+      scaleY: 1.16,
+      alpha: { from: 0, to: 1 },
+      duration: 180,
+      yoyo: true,
+      hold: 520,
+      ease: 'Back.Out',
+      onComplete: () => {
+        this.levelUpText?.destroy();
+        this.levelUpText = undefined;
+      }
+    });
   }
 
   private handleEscape(event: KeyboardEvent) {
@@ -231,11 +299,16 @@ export class UIScene extends Phaser.Scene {
   private cleanup() {
     this.input.keyboard?.off('keydown-ESC', this.handleEscape, this);
     this.unbindGameEvents();
+    this.clearLevelUpFeedback();
 
     this.player = undefined;
     this.gameScene = undefined;
     this.hpText = undefined;
     this.mpText = undefined;
+    this.levelText = undefined;
+    this.expText = undefined;
+    this.expBar = undefined;
+    this.levelUpText = undefined;
     this.pauseMenu = undefined;
     this.gameOverMenu = undefined;
     this.clearMenu = undefined;
@@ -245,7 +318,16 @@ export class UIScene extends Phaser.Scene {
   private unbindGameEvents() {
     this.player?.off('hp-changed', this.updateHud, this);
     this.player?.off('mp-changed', this.updateHud, this);
+    this.player?.off('exp-changed', this.updateHud, this);
+    this.player?.off('level-up', this.showLevelUp, this);
     this.gameScene?.events.off('player-died', this.showGameOver, this);
     this.gameScene?.events.off('dungeon-cleared', this.showDungeonClear, this);
+  }
+
+  private clearLevelUpFeedback() {
+    if (!this.levelUpText) return;
+    this.tweens.killTweensOf(this.levelUpText);
+    this.levelUpText.destroy();
+    this.levelUpText = undefined;
   }
 }

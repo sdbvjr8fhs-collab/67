@@ -22,6 +22,11 @@ const ULTIMATE_DURATION = 420;
 const ULTIMATE_COOLDOWN = 1200;
 const ULTIMATE_WIDTH = 190;
 const ULTIMATE_HEIGHT = 110;
+const INITIAL_MAX_EXP = 100;
+const MAX_EXP_GROWTH_PER_LEVEL = 50;
+const MAX_HP_GROWTH_PER_LEVEL = 15;
+const MAX_MP_GROWTH_PER_LEVEL = 10;
+const ATTACK_GROWTH_PER_LEVEL = 3;
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -66,9 +71,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private maxHp = 100;
   private mp = 100;
   private maxMp = 100;
+  private level = 1;
+  private exp = 0;
+  private maxExp = INITIAL_MAX_EXP;
   private mpRegenTimer = 0;
   private hpBar!: Phaser.GameObjects.Graphics;
   private invincibilityTimer?: Phaser.Time.TimerEvent;
+  private levelUpText?: Phaser.GameObjects.Text;
   private stateVersion = 0;
   private readonly character: CharacterDefinition;
 
@@ -497,7 +506,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   public getAttackDamage(): number {
-    return Math.round(CONSTANTS.ATTACK_DAMAGE * this.character.attackMultiplier);
+    const baseAttack = CONSTANTS.ATTACK_DAMAGE + (this.level - 1) * ATTACK_GROWTH_PER_LEVEL;
+    return Math.round(baseAttack * this.character.attackMultiplier);
   }
 
   public getCharacter(): CharacterDefinition {
@@ -566,6 +576,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // 死亡表現：停掉受擊閃爍，變灰並半透明
     this.scene.tweens.killTweensOf(this);
+    this.setScale(1);
     this.setAlpha(0.6);
     this.updateTint();
     this.updateHpBar();
@@ -577,6 +588,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.stateVersion++;
     this.invincibilityTimer?.remove(false);
     this.scene.tweens.killTweensOf(this);
+    this.setScale(1);
 
     this.isDead = false;
     this.isAttacking = false;
@@ -647,6 +659,56 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return this.maxMp;
   }
 
+  public getLevel(): number {
+    return this.level;
+  }
+
+  public getExp(): number {
+    return this.exp;
+  }
+
+  public getMaxExp(): number {
+    return this.maxExp;
+  }
+
+  public gainExp(amount: number) {
+    const gainedExp = Math.floor(amount);
+    if (!Number.isFinite(gainedExp) || gainedExp <= 0) return;
+
+    this.exp += gainedExp;
+    while (this.exp >= this.maxExp) {
+      this.exp -= this.maxExp;
+      this.level++;
+      this.applyLevelStats();
+      this.hp = this.maxHp;
+      this.mp = this.maxMp;
+      this.playLevelUpFeedback();
+      this.emit('hp-changed', this.hp, this.maxHp);
+      this.emit('mp-changed', this.mp, this.maxMp);
+      this.emit('level-up', this.level);
+    }
+
+    this.emit('exp-changed', this.exp, this.maxExp, this.level);
+  }
+
+  public setProgressionState(level: number, exp: number) {
+    this.level = Math.max(1, Math.floor(level));
+    this.applyLevelStats();
+    this.exp = Math.max(0, Math.floor(exp));
+
+    while (this.exp >= this.maxExp) {
+      this.exp -= this.maxExp;
+      this.level++;
+      this.applyLevelStats();
+    }
+
+    this.hp = this.maxHp;
+    this.mp = this.maxMp;
+    this.emit('hp-changed', this.hp, this.maxHp);
+    this.emit('mp-changed', this.mp, this.maxMp);
+    this.emit('exp-changed', this.exp, this.maxExp, this.level);
+  }
+
   public setVitalState(hp: number, mp: number) {
     this.hp = Phaser.Math.Clamp(hp, 0, this.maxHp);
     this.mp = Phaser.Math.Clamp(mp, 0, this.maxMp);
@@ -657,6 +719,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   public override destroy(fromScene?: boolean) {
     this.invincibilityTimer?.remove(false);
+    if (this.levelUpText) {
+      this.scene.tweens.killTweensOf(this.levelUpText);
+      this.levelUpText.destroy();
+      this.levelUpText = undefined;
+    }
     if (this.hpBar) this.hpBar.destroy();
     if (this.attackHitbox) this.attackHitbox.destroy();
     if (this.skillOneHitbox) this.skillOneHitbox.destroy();
@@ -677,5 +744,49 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const pct = this.hp / this.maxHp;
     this.hpBar.fillStyle(0x2ecc71, 1);
     this.hpBar.fillRect(x, y, bw * pct, bh);
+  }
+
+  private applyLevelStats() {
+    const levelBonus = this.level - 1;
+    this.maxHp = this.character.maxHp + levelBonus * MAX_HP_GROWTH_PER_LEVEL;
+    this.maxMp = this.character.maxMp + levelBonus * MAX_MP_GROWTH_PER_LEVEL;
+    this.maxExp = INITIAL_MAX_EXP + levelBonus * MAX_EXP_GROWTH_PER_LEVEL;
+  }
+
+  private playLevelUpFeedback() {
+    if (this.levelUpText) {
+      this.scene.tweens.killTweensOf(this.levelUpText);
+      this.levelUpText.destroy();
+    }
+
+    this.levelUpText = this.scene.add.text(this.x, this.y - CONSTANTS.PLAYER_HEIGHT / 2 - 38, 'LEVEL UP!', {
+      fontSize: '24px',
+      color: '#f1c40f',
+      fontStyle: 'bold',
+      stroke: '#ffffff',
+      strokeThickness: 3
+    }).setOrigin(0.5).setDepth(150);
+
+    this.scene.tweens.add({
+      targets: this,
+      scaleX: 1.14,
+      scaleY: 1.14,
+      duration: 130,
+      yoyo: true,
+      repeat: 1
+    });
+    this.scene.tweens.add({
+      targets: this.levelUpText,
+      y: this.levelUpText.y - 42,
+      alpha: 0,
+      scaleX: 1.24,
+      scaleY: 1.24,
+      duration: 800,
+      ease: 'Cubic.Out',
+      onComplete: () => {
+        this.levelUpText?.destroy();
+        this.levelUpText = undefined;
+      }
+    });
   }
 }

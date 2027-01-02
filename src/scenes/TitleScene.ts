@@ -76,15 +76,31 @@ export class TitleScene extends Phaser.Scene {
     hint.setOrigin(0.5);
 
     this.input.keyboard?.on('keydown-ENTER', this.handleEnter, this);
-    this.input.keyboard?.on('keydown-ONE', () => this.selectCharacter('player-one'));
-    this.input.keyboard?.on('keydown-TWO', () => this.selectCharacter('player-two'));
-    this.input.keyboard?.on('keydown-THREE', () => this.selectCharacter('player-three'));
-    this.input.keyboard?.on('keydown-FOUR', () => this.selectCharacter('player-four'));
+    this.input.keyboard?.on('keydown-ONE', this.handleSelectPlayerOne, this);
+    this.input.keyboard?.on('keydown-TWO', this.handleSelectPlayerTwo, this);
+    this.input.keyboard?.on('keydown-THREE', this.handleSelectPlayerThree, this);
+    this.input.keyboard?.on('keydown-FOUR', this.handleSelectPlayerFour, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
   private handleEnter(event: KeyboardEvent) {
     if (!event.repeat) this.startGame();
+  }
+
+  private handleSelectPlayerOne(event: KeyboardEvent) {
+    if (!event.repeat) this.selectCharacter('player-one');
+  }
+
+  private handleSelectPlayerTwo(event: KeyboardEvent) {
+    if (!event.repeat) this.selectCharacter('player-two');
+  }
+
+  private handleSelectPlayerThree(event: KeyboardEvent) {
+    if (!event.repeat) this.selectCharacter('player-three');
+  }
+
+  private handleSelectPlayerFour(event: KeyboardEvent) {
+    if (!event.repeat) this.selectCharacter('player-four');
   }
 
   private startGame() {
@@ -110,9 +126,9 @@ export class TitleScene extends Phaser.Scene {
 
   private cleanup() {
     this.input.keyboard?.off('keydown-ENTER', this.handleEnter, this);
-    this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.ONE);
-    this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.TWO);
-    this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.THREE);
-    this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.FOUR);
+    this.input.keyboard?.off('keydown-ONE', this.handleSelectPlayerOne, this);
+    this.input.keyboard?.off('keydown-TWO', this.handleSelectPlayerTwo, this);
+    this.input.keyboard?.off('keydown-THREE', this.handleSelectPlayerThree, this);
+    this.input.keyboard?.off('keydown-FOUR', this.handleSelectPlayerFour, this);
   }
 }

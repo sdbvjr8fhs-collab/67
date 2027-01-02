@@ -12,6 +12,8 @@ interface GameSceneData {
   characterId?: unknown;
   hp?: number;
   mp?: number;
+  level?: number;
+  exp?: number;
 }
 
 interface PortalRuntime {
@@ -32,6 +34,8 @@ export class GameScene extends Phaser.Scene {
   private currentCharacterId: CharacterId = DEFAULT_CHARACTER_ID;
   private savedHp?: number;
   private savedMp?: number;
+  private savedLevel?: number;
+  private savedExp?: number;
   private portalKey?: Phaser.Input.Keyboard.Key;
   private upKey?: Phaser.Input.Keyboard.Key;
   private portalPrompt?: Phaser.GameObjects.Text;
@@ -49,6 +53,8 @@ export class GameScene extends Phaser.Scene {
     this.currentCharacterId = isCharacterId(data.characterId) ? data.characterId : DEFAULT_CHARACTER_ID;
     this.savedHp = Number.isFinite(data.hp) ? data.hp : undefined;
     this.savedMp = Number.isFinite(data.mp) ? data.mp : undefined;
+    this.savedLevel = Number.isFinite(data.level) ? data.level : undefined;
+    this.savedExp = Number.isFinite(data.exp) ? data.exp : undefined;
     this.portals = [];
     this.activePortal = undefined;
     this.isChangingMap = false;
@@ -65,6 +71,9 @@ export class GameScene extends Phaser.Scene {
 
     const { x, y } = this.currentMap.playerSpawn;
     this.player = new Player(this, x, y, CHARACTERS[this.currentCharacterId]);
+    if (this.savedLevel !== undefined && this.savedExp !== undefined) {
+      this.player.setProgressionState(this.savedLevel, this.savedExp);
+    }
     if (this.savedHp !== undefined && this.savedMp !== undefined) {
       this.player.setVitalState(this.savedHp, this.savedMp);
     }
@@ -106,7 +115,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   public revivePlayer() {
-    if (this.player.getIsDead()) this.restartAtSafeZone();
+    if (this.player.getIsDead()) this.restartAtSafeZone(true);
   }
 
   public restartLevel() {
@@ -221,6 +230,7 @@ export class GameScene extends Phaser.Scene {
     this.currentMap.monsterSpawns.forEach((spawn) => {
       const monster = new Monster(this, spawn.x, spawn.y, spawn.patrol);
       this.monsters.add(monster);
+      monster.on('defeated', this.handleMonsterDefeated, this);
       // 加入群組會套用群組預設值：此處重設既有的物理屬性。
       monster.setCollideWorldBounds(true);
       monster.setBounce(0.1);
@@ -295,29 +305,67 @@ export class GameScene extends Phaser.Scene {
   private changeMap(targetMapId: MapId) {
     if (this.isChangingMap || this.player.getIsDead()) return;
     this.isChangingMap = true;
-    this.scene.restart({ mapId: targetMapId, characterId: this.currentCharacterId, hp: this.player.getHp(), mp: this.player.getMp() });
+    this.scene.restart({
+      mapId: targetMapId,
+      characterId: this.currentCharacterId,
+      hp: this.player.getHp(),
+      mp: this.player.getMp(),
+      level: this.player.getLevel(),
+      exp: this.player.getExp()
+    });
   }
 
-  private restartAtSafeZone() {
-    this.scene.restart({ mapId: DEFAULT_MAP_ID, characterId: this.currentCharacterId });
+  private restartAtSafeZone(preserveProgression = false) {
+    const progression = preserveProgression
+      ? { level: this.player.getLevel(), exp: this.player.getExp() }
+      : {};
+    this.scene.restart({ mapId: DEFAULT_MAP_ID, characterId: this.currentCharacterId, ...progression });
   }
 
   private handleRestartKey() {
-    if (this.player.getIsDead()) this.restartAtSafeZone();
+    if (this.player.getIsDead()) this.restartAtSafeZone(true);
   }
 
   private handlePlayerDied() {
     this.events.emit('player-died');
   }
 
-  private handleBossDefeated() {
+  private handleMonsterDefeated(expReward: number, x: number, y: number) {
+    this.player.gainExp(expReward);
+    this.showExpGain(x, y, expReward);
+  }
+
+  private handleBossDefeated(expReward: number, x: number, y: number) {
     if (this.dungeonCleared) return;
     this.dungeonCleared = true;
+    this.player.gainExp(expReward);
+    this.showExpGain(x, y, expReward);
     this.events.emit('dungeon-cleared');
+  }
+
+  private showExpGain(x: number, y: number, amount: number) {
+    const expText = this.add.text(x, y - 52, `+${amount} EXP`, {
+      fontSize: '18px',
+      color: '#f1c40f',
+      fontStyle: 'bold',
+      stroke: '#000000',
+      strokeThickness: 4
+    }).setOrigin(0.5).setDepth(140);
+    this.tweens.add({
+      targets: expText,
+      y: expText.y - 38,
+      alpha: 0,
+      duration: 800,
+      ease: 'Cubic.Out',
+      onComplete: () => expText.destroy()
+    });
   }
 
   private cleanup() {
     this.player?.off('died', this.handlePlayerDied, this);
+    this.monsters?.getChildren().forEach((monster) => {
+      (monster as Monster).off('defeated', this.handleMonsterDefeated, this);
+    });
     this.boss?.off('defeated', this.handleBossDefeated, this);
     this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.input.keyboard?.removeKey(Phaser.Input.Keyboard.KeyCodes.UP);

@@ -12,8 +12,12 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
   private hpBar!: Phaser.GameObjects.Graphics;
   private spawnX: number;
   private spawnY: number;
+  private hitStunTimer?: Phaser.Time.TimerEvent;
+  private tintTimer?: Phaser.Time.TimerEvent;
+  private respawnTimer?: Phaser.Time.TimerEvent;
+  private readonly expReward: number;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, patrolDistance: number = 150) {
+  constructor(scene: Phaser.Scene, x: number, y: number, patrolDistance: number = 150, expReward: number = 30) {
     if (!scene.textures.exists('slime_tex')) {
       const g = scene.make.graphics({ x: 0, y: 0 });
       // 史萊姆色塊 (綠色半圓或圓角矩形)
@@ -35,6 +39,7 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
     this.spawnY = y;
     this.patrolMinX = x - patrolDistance;
     this.patrolMaxX = x + patrolDistance;
+    this.expReward = expReward;
 
     scene.add.existing(this);
     scene.physics.add.existing(this);
@@ -83,13 +88,19 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
 
     this.hp = Math.max(0, this.hp - amount);
     this.setTintFill(0xffffff);
-    this.scene.time.delayedCall(100, () => this.clearTint());
+    this.tintTimer?.remove(false);
+    this.tintTimer = this.scene.time.delayedCall(100, () => {
+      this.tintTimer = undefined;
+      if (this.isAlive) this.clearTint();
+    });
 
     // 擊退效果與受擊硬直
     this.isHitStunned = true;
     const knockbackDir = this.x >= attackerX ? 1 : -1;
     this.setVelocity(knockbackDir * CONSTANTS.MONSTER_KNOCKBACK_X, CONSTANTS.MONSTER_KNOCKBACK_Y);
-    this.scene.time.delayedCall(CONSTANTS.MONSTER_HIT_STUN, () => {
+    this.hitStunTimer?.remove(false);
+    this.hitStunTimer = this.scene.time.delayedCall(CONSTANTS.MONSTER_HIT_STUN, () => {
+      this.hitStunTimer = undefined;
       this.isHitStunned = false;
     });
 
@@ -117,14 +128,22 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
 
   private die() {
     this.isAlive = false;
+    this.isHitStunned = false;
+    this.hitStunTimer?.remove(false);
+    this.hitStunTimer = undefined;
+    this.tintTimer?.remove(false);
+    this.tintTimer = undefined;
     this.setActive(false);
     this.setVisible(false);
     const body = this.body as Phaser.Physics.Arcade.Body;
     if (body) body.enable = false;
     this.hpBar.clear();
+    this.emit('defeated', this.expReward, this.x, this.y);
 
     // 幾秒後重生
-    this.scene.time.delayedCall(CONSTANTS.MONSTER_RESPAWN_TIME, () => {
+    this.respawnTimer?.remove(false);
+    this.respawnTimer = this.scene.time.delayedCall(CONSTANTS.MONSTER_RESPAWN_TIME, () => {
+      this.respawnTimer = undefined;
       this.respawn();
     });
   }
@@ -142,6 +161,12 @@ export class Monster extends Phaser.Physics.Arcade.Sprite {
   }
 
   public override destroy(fromScene?: boolean) {
+    this.hitStunTimer?.remove(false);
+    this.tintTimer?.remove(false);
+    this.respawnTimer?.remove(false);
+    this.hitStunTimer = undefined;
+    this.tintTimer = undefined;
+    this.respawnTimer = undefined;
     if (this.hpBar) {
       this.hpBar.destroy();
     }
