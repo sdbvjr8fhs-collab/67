@@ -10,6 +10,7 @@ import { Inventory, type InventorySnapshot } from '../systems/Inventory';
 import { StatusEffectManager, type StatusEffectDef } from '../systems/StatusEffects';
 import { ClassCombat, type CombatOwner } from '../systems/combat/ClassCombat';
 import { getCombatTargetBounds, type AimInfo, type CombatTarget } from '../systems/combat/types';
+import type { SummonerSystem } from '../systems/SummonerSystem';
 import { createGameText } from '../ui/createGameText';
 
 const HURT_STUN_DURATION = 250; // 受擊硬直時間 (毫秒)
@@ -93,6 +94,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   private stateVersion = 0;
   private classDef: ClassDefinition;
   private combat?: ClassCombat;
+  private summonerSystem?: SummonerSystem;
   private readonly status = new StatusEffectManager((type, potency) => {
     if (type === 'regen') this.healSelf(potency);
     else if (type === 'poison' || type === 'burn') this.takeDotDamage(potency);
@@ -170,6 +172,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.combat = new ClassCombat(this.scene, this, this.classDef, getTargets, () => this.getAim(), solidPlatforms);
   }
 
+  public setSummonerSystem(system: SummonerSystem | undefined) {
+    this.summonerSystem = system;
+  }
+
   /** 朝滑鼠世界座標的瞄準資訊；滑鼠尚未啟用時退回面向方向。 */
   private getAim(): AimInfo {
     if (this.aimOverride) {
@@ -232,7 +238,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   // ── 第二技能（C 鍵）解鎖 ─────────────────────────────
 
   public isSkillUnlocked(slot: SkillSlot): boolean {
-    return slot !== 'skillThree' || this.skillThreeUnlocked;
+    return this.classDef.id === 'summoner' || slot !== 'skillThree' || this.skillThreeUnlocked;
   }
 
   /** 還原跨地圖保存的解鎖狀態（不扣金幣）。 */
@@ -289,6 +295,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.status.update(delta);
     this.updateExpBoost(delta);
     this.combat?.update(delta);
+    this.summonerSystem?.update(delta);
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     const isGround = body.blocked.down || body.touching.down;
@@ -321,7 +328,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.hurtTimer = Math.max(0, this.hurtTimer - delta);
     this.dashTimer = Math.max(0, this.dashTimer - delta);
     const isHurt = this.hurtTimer > 0;
-    const isCasting = this.combat?.isCasting() ?? false;
+    const isCasting = this.getIsCasting();
     const isDashing = this.dashTimer > 0;
 
     const moveLeft = this.cursors.left.isDown || this.keyA.isDown;
@@ -437,7 +444,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   public getSkillCooldownRemaining(slot: SkillSlot): number {
-    return this.combat?.getCooldownRemaining(slot) ?? 0;
+    return this.summonerSystem?.getCooldownRemaining(slot) ?? this.combat?.getCooldownRemaining(slot) ?? 0;
   }
 
   public getSkillCooldownDuration(slot: SkillSlot): number {
@@ -453,16 +460,21 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   private useSkill(slot: SkillSlot): boolean {
-    if (this.isDead || !this.combat || this.combat.isCasting()) return false;
+    if (this.isDead || !this.combat || this.getIsCasting()) return false;
     if (!this.isSkillUnlocked(slot)) {
       this.emit('item-message', `${getSkill(this.classDef, slot).name} 尚未學習（Lv.${SECOND_SKILL_UNLOCK_LEVEL} 可於技能面板解鎖）`);
       return false;
     }
-    if (this.combat.getCooldownRemaining(slot) > 0) return false;
     const skill = getSkill(this.classDef, slot);
+    if (this.getSkillCooldownRemaining(slot) > 0) return false;
     if (this.mp < skill.mpCost) {
       this.emit('item-message', `MP 不足（${skill.name} 需要 ${skill.mpCost}）`);
       return false;
+    }
+    if (skill.summon && this.classDef.id === 'summoner') {
+      const started = this.summonerSystem?.request(slot, skill) ?? false;
+      if (started) this.faceAim();
+      return started;
     }
     const autoLockEnabled = this.isAutoLockEnabled();
     const target = autoLockEnabled ? this.findAutoLockTarget() : undefined;
@@ -651,7 +663,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
   }
 
   public getIsCasting(): boolean {
-    return this.combat?.isCasting() ?? false;
+    return (this.combat?.isCasting() ?? false) || (this.summonerSystem?.isCasting() ?? false);
+  }
+
+  public confirmSummonAt(x: number, y: number): boolean {
+    return this.classDef.id === 'summoner' && (this.summonerSystem?.confirmAt(x, y) ?? false);
   }
 
   public getIsDroppingThrough(): boolean {
@@ -805,6 +821,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
 
     // 受到攻擊（即使被護盾吸收）都會打斷讀條
     this.combat?.interrupt();
+    this.summonerSystem?.interrupt();
 
     const defenseMultiplier = 100 / (100 + this.getDefense());
     const reduced = safeRawAmount * defenseMultiplier * this.status.getDamageTakenMultiplier() * (this.classDef.advancementBonuses?.defense ?? 1);
@@ -877,6 +894,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.dashTimer = 0;
     this.setVelocity(0, 0);
     this.combat?.resetState();
+    this.summonerSystem?.interrupt();
     this.status.clear();
 
     // 死亡表現：停掉受擊閃爍，變灰並半透明
@@ -1028,6 +1046,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements CombatOwner 
     this.aimOverride = undefined;
     this.combat?.shutdown();
     this.combat = undefined;
+    this.summonerSystem?.destroy();
+    this.summonerSystem = undefined;
     this.status.clear();
   }
 

@@ -11,6 +11,7 @@ import type { EquipmentSnapshot } from '../entities/Player';
 import type { CombatTarget } from '../systems/combat/types';
 import { LootSystem } from '../systems/LootSystem';
 import { createGameText } from '../ui/createGameText';
+import { SummonerSystem } from '../systems/SummonerSystem';
 import type { UIScene } from './UIScene';
 
 interface GameSceneData {
@@ -110,6 +111,17 @@ export class GameScene extends Phaser.Scene {
       this.solidPlatforms,
       () => this.autoLockEnabled
     );
+    if (this.currentCharacterId === 'summoner' && this.monsters && this.bosses) {
+      this.player.setSummonerSystem(new SummonerSystem(
+        this,
+        this.player,
+        () => this.getCombatTargets(),
+        this.solidPlatforms,
+        this.oneWayPlatforms,
+        this.monsters,
+        this.bosses
+      ));
+    }
     this.createPortals();
     this.createPhysics();
 
@@ -163,6 +175,17 @@ export class GameScene extends Phaser.Scene {
   public advancePlayer(classId: AdvancedClassId): boolean {
     if (!this.player?.changeClass(classId)) return false;
     this.currentCharacterId = classId;
+    if (classId === 'summoner' && this.monsters && this.bosses) {
+      this.player.setSummonerSystem(new SummonerSystem(
+        this,
+        this.player,
+        () => this.getCombatTargets(),
+        this.solidPlatforms,
+        this.oneWayPlatforms,
+        this.monsters,
+        this.bosses
+      ));
+    }
     return true;
   }
 
@@ -507,6 +530,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     pointer.updateWorldPoint(this.cameras.main);
+    if (this.player.confirmSummonAt(pointer.worldX, pointer.worldY)) return;
     this.player.triggerAttackTowards();
   }
 

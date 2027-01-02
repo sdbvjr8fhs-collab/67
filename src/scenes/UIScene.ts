@@ -358,6 +358,7 @@ export class UIScene extends Phaser.Scene {
       '下跳：S / ↓ + 跳躍｜攻擊：滑鼠左鍵 / Z',
       '自動鎖敵：Ctrl 切換，瞄準畫面內最近敵人（含 Boss）',
       `翻滾：Shift｜技能：Q ${this.player?.getSkillName('skillOne') ?? '技能一'}｜E ${this.player?.getSkillName('skillTwo') ?? '技能二'}｜C ${this.player?.getSkillName('skillThree') ?? '特色技能'}（Lv.${SECOND_SKILL_UNLOCK_LEVEL}）｜R ${this.player?.getSkillName('ultimate') ?? '大招'}`,
+      ...(this.player?.getCharacter().id === 'summoner' ? ['召喚師：讀條完成前或完成後按滑鼠左鍵指定召喚位置'] : []),
       '補給：1 持續回血｜2 瞬間回血｜3 魔力藥水｜4 狂暴藥水｜5 雙倍 EXP 藥水',
       '商店：P｜背包：B｜傳送門：站在門前按 F｜暫停：ESC'
     ], {
@@ -674,6 +675,7 @@ export class UIScene extends Phaser.Scene {
     const details = [
       `傷害：${damage}`,
       `冷卻：${(skill.cooldown / 1000).toFixed(1)} 秒｜MP ${skill.mpCost}`,
+      ...(skill.summon ? [`讀條：${(skill.castTime / 1000).toFixed(1)} 秒｜讀條期間或完成後左鍵選召喚位置`, `召喚屬性：攻擊 ${skill.summon.damageMultiplier}×｜移速 ${skill.summon.speedMultiplier}×｜防禦 ${skill.summon.defenseMultiplier}×｜HP ${skill.summon.healthMultiplier}×`] : []),
       `功能：${this.describeSkill(skill)}`,
       ...lockedLine
     ];
@@ -686,6 +688,14 @@ export class UIScene extends Phaser.Scene {
 
   private describeSkill(skill: ReturnType<typeof getSkill>): string {
     const descriptions: string[] = [];
+    if (skill.summon) {
+      const passive = skill.summon.passive;
+      if (passive.kind === 'heal-on-hit') descriptions.push(`受擊時 ${(passive.chance * 100).toFixed(0)}% 機率恢復 ${Math.round(passive.healRatio * 100)}% 最大 HP`);
+      else if (passive.kind === 'stun-on-attack') descriptions.push(`攻擊時 ${(passive.chance * 100).toFixed(0)}% 機率僵直敵人 ${(passive.duration / 1000).toFixed(1)} 秒`);
+      else if (passive.kind === 'low-health-frenzy') descriptions.push(`HP 低於 ${Math.round(passive.threshold * 100)}% 時傷害 +${Math.round(passive.damageBonus * 100)}%、攻速與移速 +${Math.round(passive.speedBonus * 100)}%`);
+      else descriptions.push(`攻擊附加灼傷 ${(passive.duration / 1000).toFixed(1)} 秒`);
+      return descriptions.join('、');
+    }
     if (skill.self?.heal) descriptions.push(`自身恢復 ${skill.self.heal} HP`);
     skill.self?.statuses?.forEach((status) => descriptions.push(`自身${STATUS_META[status.type].label}`));
     skill.actions.forEach((action) => {

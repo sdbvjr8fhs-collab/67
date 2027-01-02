@@ -113,9 +113,27 @@ export interface AttackDef {
   castTime: number;
   damage: number;
   actions: SkillAction[];
+  /** 進階召喚師專用：技能施放後進入選點狀態並生成召喚物。 */
+  summon?: SummonDefinition;
   self?: SelfEffect;
   /** 連擊：連續命中段數與終結技加成（格鬥家使用） */
   combo?: { steps: number; window: number; finisherDamage: number; finisherKnockback: number };
+}
+
+export type SummonPassive =
+  | { kind: 'heal-on-hit'; chance: number; healRatio: number }
+  | { kind: 'stun-on-attack'; chance: number; duration: number }
+  | { kind: 'low-health-frenzy'; threshold: number; damageBonus: number; speedBonus: number }
+  | { kind: 'burn-on-attack'; duration: number; damageRatio: number; tickInterval: number };
+
+export interface SummonDefinition {
+  id: 'steel-guardian' | 'thunder-spirit' | 'black-cat' | 'fire-dragon';
+  name: string;
+  damageMultiplier: number;
+  speedMultiplier: number;
+  defenseMultiplier: number;
+  healthMultiplier: number;
+  passive: SummonPassive;
 }
 
 export interface ClassDefinition {
@@ -576,6 +594,56 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
   }
 };
 
+function scaleAttack(attack: AttackDef, cooldownMultiplier: number, rangeMultiplier: number): AttackDef {
+  return {
+    ...attack,
+    cooldown: Math.max(1, Math.round(attack.cooldown * cooldownMultiplier)),
+    actions: attack.actions.map((action) => ({
+      ...action,
+      ...('range' in action && action.range !== undefined ? { range: Math.round(action.range * rangeMultiplier) } : {}),
+      ...('maxDistance' in action ? { maxDistance: Math.round(action.maxDistance * rangeMultiplier) } : {})
+    }))
+  };
+}
+
+const SUMMONER_CLASS: ClassDefinition = {
+  id: 'summoner',
+  name: '召喚師',
+  tagline: '讀條後以滑鼠左鍵指定位置，召喚四種各具特色的夥伴。',
+  primaryColor: 0x5b2c6f,
+  accentColor: 0x85c1e9,
+  maxHp: 85,
+  maxMp: 160,
+  moveSpeed: 250,
+  attackPower: 1.05,
+  tier: 'advanced',
+  advancements: [],
+  advancementLevel: ADVANCEMENT_LEVEL,
+  advancesFrom: 'mage',
+  advancementBonuses: { attackPower: 1.05, range: 1.22, defense: 0.95 },
+  basicAttack: scaleAttack(CLASSES.mage.basicAttack, 1, 1.22),
+  skillOne: {
+    name: '鋼鐵守衛', mpCost: 16, cooldown: 1500, castTime: 5000, damage: 0, actions: [],
+    summon: { id: 'steel-guardian', name: '鋼鐵守衛', damageMultiplier: 0.8, speedMultiplier: 1, defenseMultiplier: 1.2, healthMultiplier: 1.2,
+      passive: { kind: 'heal-on-hit', chance: 0.02, healRatio: 0.3 } }
+  },
+  skillTwo: {
+    name: '雷精靈', mpCost: 22, cooldown: 5000, castTime: 3000, damage: 0, actions: [],
+    summon: { id: 'thunder-spirit', name: '雷精靈', damageMultiplier: 0.7, speedMultiplier: 1, defenseMultiplier: 0.8, healthMultiplier: 0.8,
+      passive: { kind: 'stun-on-attack', chance: 0.7, duration: 2000 } }
+  },
+  skillThree: {
+    name: '黑貓', mpCost: 30, cooldown: 10000, castTime: 3000, damage: 0, actions: [],
+    summon: { id: 'black-cat', name: '黑貓', damageMultiplier: 0.8, speedMultiplier: 3, defenseMultiplier: 0.7, healthMultiplier: 0.6,
+      passive: { kind: 'low-health-frenzy', threshold: 0.2, damageBonus: 0.2, speedBonus: 0.07 } }
+  },
+  ultimate: {
+    name: '火飛龍', mpCost: 50, cooldown: 15000, castTime: 9000, damage: 0, actions: [],
+    summon: { id: 'fire-dragon', name: '火飛龍', damageMultiplier: 2, speedMultiplier: 0.8, defenseMultiplier: 1, healthMultiplier: 1,
+      passive: { kind: 'burn-on-attack', duration: 5000, damageRatio: 0.2, tickInterval: 1000 } }
+  }
+};
+
 export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
 
 /** 24 個後期職業的定位與數值倍率；技能組承襲其母系，方便之後逐職客製化。 */
@@ -588,7 +656,7 @@ export const ADVANCED_CLASSES: Record<AdvancedClassId, AdvancedClassProfile> = {
   battlemage: { id: 'battlemage', name: '戰鬥法師', advancesFrom: 'mage', tagline: '縮短施法冷卻，以魔法支援近身作戰。', bonuses: { attackPower: 1.08, skillCooldown: 0.88, defense: 0.94 } },
   elementalist: { id: 'elementalist', name: '元素法師', advancesFrom: 'mage', tagline: '專精元素爆發，擁有更廣的法術覆蓋。', bonuses: { attackPower: 1.16, range: 1.16, skillCooldown: 1.08 } },
   scholar: { id: 'scholar', name: '魔道學者', advancesFrom: 'mage', tagline: '精研魔道技巧，技能施放更加頻繁。', bonuses: { attackPower: 1.08, skillCooldown: 0.82, range: 1.06 } },
-  summoner: { id: 'summoner', name: '召喚師', advancesFrom: 'mage', tagline: '延伸法術射程，穩定地支援遠距戰場。', bonuses: { attackPower: 1.05, range: 1.22, defense: 0.95 } },
+  summoner: { id: 'summoner', name: '召喚師', advancesFrom: 'mage', tagline: '讀條後以滑鼠左鍵指定位置，召喚四種各具特色的夥伴。', bonuses: { attackPower: 1.05, range: 1.22, defense: 0.95 } },
 
   mechanic: { id: 'mechanic', name: '機械師', advancesFrom: 'gunner', tagline: '強化連射節奏，以機械火力持續壓制。', bonuses: { attackPower: 1.08, attackSpeed: 1.15, skillCooldown: 0.94 } },
   artillerist: { id: 'artillerist', name: '槍炮師', advancesFrom: 'gunner', tagline: '重火力遠程專家，攻擊範圍與威力兼備。', bonuses: { attackPower: 1.18, range: 1.18, attackSpeed: 0.9 } },
@@ -614,25 +682,13 @@ export const ADVANCED_CLASSES: Record<AdvancedClassId, AdvancedClassProfile> = {
 /** 可遊玩的完整職業資料：進階職業沿用母系技能並套用設定倍率。 */
 export const PLAYABLE_CLASSES = { ...CLASSES } as Record<PlayableClassId, ClassDefinition>;
 
-function scaleAttack(attack: AttackDef, cooldownMultiplier: number, rangeMultiplier: number): AttackDef {
-  return {
-    ...attack,
-    cooldown: Math.max(1, Math.round(attack.cooldown * cooldownMultiplier)),
-    actions: attack.actions.map((action) => ({
-      ...action,
-      ...('range' in action && action.range !== undefined ? { range: Math.round(action.range * rangeMultiplier) } : {}),
-      ...('maxDistance' in action ? { maxDistance: Math.round(action.maxDistance * rangeMultiplier) } : {})
-    }))
-  };
-}
-
 for (const profile of Object.values(ADVANCED_CLASSES)) {
   const parent = CLASSES[profile.advancesFrom];
   const bonuses = profile.bonuses;
   const attackSpeed = bonuses.attackSpeed ?? 1;
   const skillCooldown = bonuses.skillCooldown ?? 1;
   const range = bonuses.range ?? 1;
-  PLAYABLE_CLASSES[profile.id] = {
+  PLAYABLE_CLASSES[profile.id] = profile.id === 'summoner' ? SUMMONER_CLASS : {
     ...parent,
     id: profile.id,
     name: profile.name,
